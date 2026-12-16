@@ -1,5 +1,5 @@
 // Lesson 1: one connected conversation at the supermarket checkout, start to end, in order.
-// phrases: what she learns to say in this lesson (on top of the unfreeze kit, which always works).
+// phrases: what the learner learns to say in this lesson (on top of the unfreeze kit, which always works).
 export const LESSON1_PHRASES = [
   { id: "good_thanks", en: "Good, thanks!", zh: "挺好的，谢谢！", needs: [["good", "fine", "great", "hi", "hello"]] },
   { id: "no_dont", en: "No, I don't.", zh: "没有。", needs: [["no", "nope"]] },

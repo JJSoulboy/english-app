@@ -1,14 +1,14 @@
-// Decide how her spoken answer to one drill went. Pure function: easy to test.
+// Decide how the learner's spoken answer to one drill went. Pure function: easy to test.
 import { matchKit } from "./match.js";
 import { ASK_AGAIN } from "./kit.js";
 
 // Returns { result, said, slow }
 //   result: "silent"    nothing heard
-//           "good"      she said a kit phrase that fits this line
-//           "ask_again" she asked the stranger to repeat (always fine: that's the point of Lesson 0)
+//           "good"      the learner said a kit phrase that fits this line
+//           "ask_again" the learner asked the stranger to repeat (always fine: that's the point of Lesson 0)
 //           "miss"      heard something, but no fitting kit phrase
-//   said:   kit ids found in what she said
-//   slow:   true if she asked for slower speech
+//   said:   kit ids found in what the learner said
+//   slow:   true if the learner asked for slower speech
 export function grade(item, guesses, kit) {
   if (guesses.length === 0) return { result: "silent", said: [], slow: false };
   const said = matchKit(guesses, kit);

@@ -21,7 +21,7 @@ export function canListen() {
 // Listen for one English answer. Resolves with the browser's guesses for what was said
 // (best guess first), or [] if it heard nothing. Rejects with an error code such as
 // "not-allowed" (no mic permission) or "unsupported" (browser can't do it).
-// onStart is called when the mic is really on: only then should we tell her to speak.
+// onStart is called when the mic is really on: only then should we tell them to speak.
 export function listen({ maxMs = 6000, onStart } = {}) {
   return new Promise((resolve, reject) => {
     const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;

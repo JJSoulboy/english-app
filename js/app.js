@@ -55,12 +55,12 @@ function person(shirt) {
 
 // What's being practised right now.
 let lesson = null;    // the lesson object from lessons.js
-let phrases = KIT;    // phrases she can say in it: the kit + the lesson's own
+let phrases = KIT;    // phrases the learner can say in it: the kit + the lesson's own
 let phraseById = {};
-let drills = [];      // this session's lines, in the order she'll hear them
+let drills = [];      // this session's lines, in the order they'll hear them
 let speed = REAL_SPEED;
 let index = 0;        // which drill we're on
-const answeredDrills = new Set(); // drills where she spoke up (a Set, so going back never counts one twice)
+const answeredDrills = new Set(); // drills where the learner spoke up (a Set, so going back never counts one twice)
 let talkTurn = 0;     // so an old line finishing doesn't stop the animation of a newer one
 
 function show(html) {
@@ -275,7 +275,7 @@ function drillScreen() {
     }
     if (result === "good") {
       const usedId = said.find((id) => item.good.includes(id));
-      bubble.textContent = item.en; // now that she answered, show what the stranger said
+      bubble.textContent = item.en; // now that the learner answered, show what the stranger said
       bubble.lang = "en";
       bubble.classList.add("said");
       feedback.append(

@@ -1,5 +1,5 @@
 // The list of lessons shown on the home screen. Each lesson is plain data:
-//   phrases: extra phrases she can say (the unfreeze kit always works too)
+//   phrases: extra phrases the learner can say (the unfreeze kit always works too)
 //   teach:   phrases listed on the lesson's intro screen
 //   drills:  what the other person says; pick: how many random ones per session (0 = all, in order)
 //   slowFirst: offer a slow round before real speed

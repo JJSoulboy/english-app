@@ -1,7 +1,7 @@
 // Lesson 0, the "unfreeze kit": phrases that work in ANY situation.
-// en: what she says. zh: Chinese help.
+// en: what the learner says. zh: Chinese help.
 // needs: how we recognize it. Each inner list is "one of these words";
-// every inner list must be satisfied. Loose on purpose: the goal is to get her
+// every inner list must be satisfied. Loose on purpose: the goal is to get them
 // talking, not perfect grammar.
 export const KIT = [
   { id: "sorry", en: "Sorry?", zh: "对不起？（没听清的时候说）", needs: [["sorry", "pardon", "what"]] },
@@ -15,5 +15,5 @@ export const KIT = [
   { id: "thank_you", en: "Thank you.", zh: "谢谢。", needs: [["thank", "thanks"]] },
 ];
 
-// When she didn't catch what was said, any of these is a good answer.
+// When the learner didn't catch what was said, any of these is a good answer.
 export const ASK_AGAIN = ["sorry", "again", "slowly", "dont_understand"];

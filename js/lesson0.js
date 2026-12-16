@@ -1,7 +1,7 @@
-// Lesson 0 drills (a pool: each session uses a random handful, see pick.js): a stranger says something at real speed; she answers with a kit phrase.
+// Lesson 0 drills (a pool: each session uses a random handful, see pick.js): a stranger says something at real speed; the learner answers with a kit phrase.
 // scene: where this happens (Chinese). en: the stranger's line. zh: what it means.
 // good: kit answers that fit (asking again is ALWAYS fine too, see ASK_AGAIN in kit.js).
-// best: the answer we suggest if she doesn't know what to say.
+// best: the answer we suggest if the learner doesn't know what to say.
 export const LESSON0 = [
   { scene: "超市收银", en: "Do you need a bag?", zh: "你要袋子吗？", good: ["yes", "no"], best: "no" },
   { scene: "商店", en: "Do you speak English?", zh: "你会说英语吗？", good: ["little_english", "yes"], best: "little_english" },

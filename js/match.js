@@ -15,7 +15,7 @@ export function phraseMatches(phrase, wordList) {
   return phrase.needs.every((group) => group.some((word) => wordList.includes(word)));
 }
 
-// guesses: what the speech recognizer thinks she said (several guesses).
+// guesses: what the speech recognizer thinks the learner said (several guesses).
 // Returns the ids of every kit phrase found in any guess, in kit order.
 export function matchKit(guesses, kit) {
   const found = new Set();
