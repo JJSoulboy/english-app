@@ -2,6 +2,7 @@ import { words, matchKit } from "./match.js";
 import { KIT } from "./kit.js";
 import { LESSON0 } from "./lesson0.js";
 import { grade } from "./grade.js";
+import { pickRandom } from "./pick.js";
 
 const results = [];
 
@@ -55,6 +56,20 @@ test("grade: 'What?' counts as asking again", () => equal(grade(bag, ["What?"], 
 test("grade: 'slowly please' asks for slow", () => equal(grade(bag, ["slowly please"], KIT).slow, true));
 test("grade: a fitting answer beats asking again", () => equal(grade(bag, ["sorry no thank you"], KIT).result, "good"));
 test("grade: unrelated words are a miss", () => equal(grade(bag, ["banana"], KIT).result, "miss"));
+
+test("pickRandom: gives n items, no repeats", () => {
+  const picked = pickRandom([1, 2, 3, 4, 5], 3);
+  equal(picked.length, 3);
+  equal(new Set(picked).size, 3);
+});
+test("pickRandom: n bigger than the list gives the whole list", () => equal(pickRandom([1, 2], 5).length, 2));
+test("pickRandom: does not change the original list", () => {
+  const list = [1, 2, 3];
+  pickRandom(list, 2);
+  equal(list, [1, 2, 3]);
+});
+test("pickRandom: same random numbers give the same order", () =>
+  equal(pickRandom([1, 2, 3, 4], 4, () => 0), [2, 3, 4, 1]));
 
 const failed = results.filter((r) => !r.ok);
 document.getElementById("summary").textContent =

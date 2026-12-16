@@ -10,7 +10,7 @@ export const KIT = [
   { id: "dont_understand", en: "I don't understand.", zh: "我听不懂。", needs: [["understand"]] },
   { id: "little_english", en: "I speak a little English.", zh: "我只会说一点英语。", needs: [["little"], ["english"]] },
   { id: "one_moment", en: "One moment, please.", zh: "请等一下。", needs: [["moment", "minute", "second"]] },
-  { id: "yes", en: "Yes, please.", zh: "好的 / 要。", needs: [["yes", "yeah", "yep", "sure", "okay", "ok"]] },
+  { id: "yes", en: "Yes.", zh: "是 / 好的 / 要。", needs: [["yes", "yeah", "yep", "sure", "okay", "ok"]] },
   { id: "no", en: "No, thank you.", zh: "不用了，谢谢。", needs: [["no", "nope"]] },
   { id: "thank_you", en: "Thank you.", zh: "谢谢。", needs: [["thank", "thanks"]] },
 ];

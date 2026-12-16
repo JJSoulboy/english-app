@@ -4,9 +4,11 @@ import { speak, listen, listenErrorMessage, canListen } from "./speech.js";
 import { KIT } from "./kit.js";
 import { LESSON0 } from "./lesson0.js";
 import { grade } from "./grade.js";
+import { pickRandom } from "./pick.js";
 
 const REAL_SPEED = 1;
 const SLOW = 0.6;
+const DRILLS_PER_SESSION = 8; // short sessions: she practises whenever she has a free moment
 const app = document.getElementById("app");
 const kitById = Object.fromEntries(KIT.map((phrase) => [phrase.id, phrase]));
 
@@ -20,6 +22,12 @@ const SCENE_COLOURS = {
   "药店": "#d6456a",
   "电话": "#2f7fd6",
   "快递": "#b07a1f",
+  "门口": "#b07a1f",
+  "医生诊所": "#3a8fb7",
+  "咖啡店": "#a0603a",
+  "公交": "#e0a21a",
+  "邻居": "#4f9a4a",
+  "银行": "#4a5fb0",
 };
 
 const ICON = {
@@ -46,6 +54,7 @@ function person(shirt) {
     </svg>`;
 }
 
+let drills = [];   // this session's drills, picked at random from LESSON0
 let index = 0;     // which drill we're on
 const answeredDrills = new Set(); // drills where she spoke up with a kit phrase (a Set, so going back never counts one twice)
 let talkTurn = 0;  // so an old line finishing doesn't stop the animation of a newer one
@@ -112,6 +121,7 @@ function startScreen() {
     button.addEventListener("click", () => speak(kitById[button.dataset.id].en, REAL_SPEED));
   });
   on("start", () => {
+    drills = pickRandom(LESSON0, DRILLS_PER_SESSION);
     index = 0;
     answeredDrills.clear();
     drillScreen();
@@ -119,15 +129,15 @@ function startScreen() {
 }
 
 function drillScreen() {
-  const item = LESSON0[index];
+  const item = drills[index];
   const colour = SCENE_COLOURS[item.scene] || "#1f9d8b";
   show(`
     <section class="stage" style="--scene:${colour}">
       <div class="top">
         <button id="home" class="tool small">首页</button>
         <p class="scene">${item.scene}</p>
-        <div class="dots" aria-label="第 ${index + 1} 句，共 ${LESSON0.length} 句">
-          ${LESSON0.map((_, i) => `<i class="${i === index ? "now" : answeredDrills.has(i) ? "done" : ""}"></i>`).join("")}
+        <div class="dots" aria-label="第 ${index + 1} 句，共 ${drills.length} 句">
+          ${drills.map((_, i) => `<i class="${i === index ? "now" : answeredDrills.has(i) ? "done" : ""}"></i>`).join("")}
         </div>
       </div>
       <div class="stranger" id="stranger">
@@ -147,7 +157,7 @@ function drillScreen() {
       <div id="feedback" class="feedback" aria-live="polite"></div>
       <div class="nav">
         <button id="prev" class="secondary">← 上一句</button>
-        <button id="next" class="secondary">${index === LESSON0.length - 1 ? "完成" : "下一句 →"}</button>
+        <button id="next" class="secondary">${index === drills.length - 1 ? "完成" : "下一句 →"}</button>
       </div>
     </section>
   `);
@@ -239,7 +249,7 @@ function previousDrill() {
 
 function nextDrill() {
   index++;
-  if (index < LESSON0.length) drillScreen();
+  if (index < drills.length) drillScreen();
   else doneScreen();
 }
 
@@ -248,13 +258,14 @@ function doneScreen() {
     <section class="done">
       ${ICON.star}
       <h1>完成了！</h1>
-      <p class="score">${answeredDrills.size}<small> / ${LESSON0.length}</small></p>
+      <p class="score">${answeredDrills.size}<small> / ${drills.length}</small></p>
       <p>今天开口回答了 ${answeredDrills.size} 句。明天再来！</p>
       <button id="again" class="primary">再练一次</button>
       <button id="home" class="secondary">回到开始</button>
     </section>
   `);
   on("again", () => {
+    drills = pickRandom(LESSON0, DRILLS_PER_SESSION);
     index = 0;
     answeredDrills.clear();
     drillScreen();
