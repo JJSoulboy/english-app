@@ -1,5 +1,6 @@
 import { words, matchKit } from "./match.js";
 import { KIT } from "./kit.js";
+import { LESSON0 } from "./lesson0.js";
 
 const results = [];
 
@@ -35,6 +36,15 @@ test("looks at every guess, not just the first", () => equal(matchKit(["so free"
 test("'I don't know' is not 'No'", () => equal(matchKit(["I don't know"], KIT), []));
 test("unrelated words match nothing", () => equal(matchKit(["banana"], KIT), []));
 test("nothing heard matches nothing", () => equal(matchKit([], KIT), []));
+
+const kitIds = KIT.map((phrase) => phrase.id);
+for (const item of LESSON0) {
+  test("lesson 0 uses real kit ids: " + item.en, () => {
+    for (const id of [...item.good, item.best]) {
+      if (!kitIds.includes(id)) throw new Error("unknown kit id " + id);
+    }
+  });
+}
 
 const failed = results.filter((r) => !r.ok);
 document.getElementById("summary").textContent =
