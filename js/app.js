@@ -105,7 +105,7 @@ function drillScreen() {
     answerButton.disabled = false;
     answerButton.textContent = "🎤 再说一次";
 
-    const { result, slow } = grade(item, guesses, KIT);
+    const { result, said, slow } = grade(item, guesses, KIT);
     if (result === "silent") {
       feedback.append(line("没听到声音。请按 🎤，再说一次。"));
       return;
@@ -118,7 +118,11 @@ function drillScreen() {
       nextButton.hidden = false;
     }
     if (result === "good") {
-      feedback.append(line("✅ 很好！"), line("对方说的是：" + item.en + "（" + item.zh + "）"));
+      const usedId = said.find((id) => item.good.includes(id));
+      feedback.append(
+        line("✅ 很好！你说的是：" + kitById[usedId].en),
+        line("对方说的是：" + item.en + "（" + item.zh + "）"),
+      );
     } else if (result === "ask_again") {
       feedback.append(line("✅ 很好！听不懂就这样说。对方再说一遍："));
       speak(item.en, slow ? SLOW : REAL_SPEED);
