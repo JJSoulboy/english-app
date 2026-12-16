@@ -35,7 +35,7 @@ button {
   color: inherit;
   border: none;
   cursor: pointer;
-  touch-action: manipulation; /* no double-tap zoom delay on iPhone */
+  touch-action: manipulation; /* no double-tap zoom delay on phones */
 }
 button:focus-visible { outline: 3px solid var(--sun); outline-offset: 3px; }
 button svg { width: 1.2em; height: 1.2em; flex: none; }
@@ -163,6 +163,7 @@ button svg { width: 1.2em; height: 1.2em; flex: none; }
 .say .en { font-size: 21px; font-weight: 800; line-height: 1.25; }
 .say .zh { color: var(--soft); font-size: 16px; }
 .warn { color: #fff; background: #c2352b; padding: 0.75rem 1rem; border-radius: 14px; }
+.note { background: var(--card); padding: 0.75rem 1rem; border-radius: 14px; }
 
 /* ---------- drill screen ---------- */
 .stage {

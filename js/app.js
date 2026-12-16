@@ -112,9 +112,12 @@ function wirePhraseButtons(list) {
   });
 }
 
-const browserWarning = canListen()
+// Speech recognition works in most browsers, but not all (e.g. Firefox). Without it the
+// lesson still works: the learner answers out loud, then checks against the suggested answer.
+const micWorks = canListen();
+const browserWarning = micWorks
   ? ""
-  : `<p class="warn">这个浏览器不能听你说话。请用 iPhone 的 Safari，或电脑上的 Chrome。</p>`;
+  : `<p class="note">这个浏览器听不到你说话，但一样可以练：大声说出来，然后自己对答案。</p>`;
 
 function homeScreen() {
   show(`
@@ -214,8 +217,8 @@ function drillScreen() {
       <p id="meaning" class="meaning" hidden></p>
     </section>
     <section class="answer">
-      <p class="hint">对方说了一句话。听一听，然后用英语回答。</p>
-      <button id="answer" class="mic">${ICON.mic}<span id="answer-label">按一下，回答</span></button>
+      <p class="hint">${micWorks ? "对方说了一句话。听一听，然后用英语回答。" : "听一听，大声用英语回答，说完按下面的按钮。"}</p>
+      <button id="answer" class="mic">${ICON.mic}<span id="answer-label">${micWorks ? "按一下，回答" : "我说完了"}</span></button>
       <div id="feedback" class="feedback" aria-live="polite"></div>
       <div class="nav">
         <button id="prev" class="secondary">← 上一句</button>
@@ -248,7 +251,31 @@ function drillScreen() {
   on("next", nextDrill);
   on("prev", previousDrill);
 
+  // No speech recognition (or no mic): the learner said it out loud; show a good answer to compare with.
+  function selfCheck() {
+    answeredDrills.add(index);
+    nextButton.className = "primary";
+    feedback.className = "feedback good";
+    feedback.replaceChildren();
+    bubble.textContent = item.en;
+    bubble.lang = "en";
+    bubble.classList.add("said");
+    const best = phraseById[item.best];
+    const hear = document.createElement("button");
+    hear.className = "tool";
+    hear.innerHTML = ICON.play + "听这句";
+    hear.addEventListener("click", () => speak(best.en, GENTLE_SPEED));
+    const phrase = line(best.en, "en");
+    phrase.lang = "en";
+    feedback.append(line("开口说了，很好！", "big"), line("可以这样说："), phrase, line(best.zh), hear,
+      line("对方说的是：" + item.en + "（" + item.zh + "）"));
+  }
+
   answerButton.addEventListener("click", async () => {
+    if (!micWorks) {
+      selfCheck();
+      return;
+    }
     micState("waiting", "准备中…");
     feedback.className = "feedback";
     feedback.replaceChildren();
@@ -257,7 +284,11 @@ function drillScreen() {
       guesses = await listen({ onStart: () => micState("listening", "请说！") });
     } catch (error) {
       micState("", "按一下，回答");
-      feedback.append(line(listenErrorMessage(error), "warn"));
+      const skip = document.createElement("button");
+      skip.className = "tool";
+      skip.textContent = "不用话筒，自己说";
+      skip.addEventListener("click", selfCheck);
+      feedback.append(line(listenErrorMessage(error), "warn"), skip);
       return;
     }
     micState("", "再说一次");
@@ -298,7 +329,7 @@ function drillScreen() {
     feedback.append(line("听到：" + guesses[0], "heard"));
   });
 
-  strangerSays(item.en, speed); // runs inside the tap that opened this screen, so iPhone allows it
+  strangerSays(item.en, speed); // runs inside the tap that opened this screen, so phones and tablets allow the sound
 }
 
 function previousDrill() {

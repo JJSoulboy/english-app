@@ -24,7 +24,7 @@ function equal(actual, expected) {
 
 test("words: lowercase, no punctuation", () => equal(words("Sorry?"), ["sorry"]));
 test("words: expands n't", () => equal(words("I don't understand."), ["i", "do", "not", "understand"]));
-test("words: curly apostrophe from iPhone", () => equal(words("I don’t"), ["i", "do", "not"]));
+test("words: curly apostrophe from phone keyboards", () => equal(words("I don’t"), ["i", "do", "not"]));
 
 for (const phrase of KIT) {
   test("kit phrase matches its own text: " + phrase.en, () => {

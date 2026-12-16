@@ -67,18 +67,33 @@ export function listen({ maxMs = 6000, onStart } = {}) {
   });
 }
 
+// Roughly which kind of device this is, so setup help can name the right buttons.
+// iPads can report themselves as a Mac, so a touch screen on "MacIntel" counts as an iPad.
+export function deviceKind() {
+  const ua = navigator.userAgent;
+  if (/iPhone|iPad|iPod/.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)) return "apple";
+  if (/Android/.test(ua)) return "android";
+  return "computer";
+}
+
+const MIC_HELP = {
+  apple: "iPhone / iPad：设置 → Safari（或你用的浏览器）→ 麦克风 → 允许。如果还不行，打开 设置 → Siri（听写）。",
+  android: "安卓手机：点地址栏左边的小图标 → 权限 → 麦克风 → 允许。",
+  computer: "电脑：点地址栏左边的小图标 → 麦克风 → 允许。",
+};
+
 // Turn an error from listen() into a Chinese message the learner can act on.
 export function listenErrorMessage(error) {
   switch (error.message) {
     case "unsupported":
-      return "这个浏览器不能听你说话。请用 iPhone 的 Safari，或电脑上的 Chrome。";
+      return "这个浏览器不能听你说话。可以换 Chrome、Safari 或 Edge；也可以不用话筒，自己大声说。";
     case "not-allowed":
     case "service-not-allowed":
-      return "请允许使用麦克风。iPhone：设置 → Safari → 麦克风 → 允许。如果还不行，请打开 设置 → Siri（听写）。";
+      return "请允许这个网页使用麦克风。" + MIC_HELP[deviceKind()];
     case "network":
       return "需要网络才能听。请检查 Wi-Fi 或流量。";
     case "audio-capture":
-      return "找不到麦克风。";
+      return "找不到麦克风。请检查耳机或麦克风有没有接好。";
     default:
       return "出了点问题（" + error.message + "）。请再试一次。";
   }
