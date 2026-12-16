@@ -4,7 +4,7 @@
 // every inner list must be satisfied. Loose on purpose: the goal is to get her
 // talking, not perfect grammar.
 export const KIT = [
-  { id: "sorry", en: "Sorry?", zh: "对不起？（没听清的时候说）", needs: [["sorry", "pardon"]] },
+  { id: "sorry", en: "Sorry?", zh: "对不起？（没听清的时候说）", needs: [["sorry", "pardon", "what"]] },
   { id: "again", en: "Can you say that again?", zh: "可以再说一遍吗？", needs: [["again", "repeat"]] },
   { id: "slowly", en: "Slowly, please.", zh: "请说慢一点。", needs: [["slowly", "slow", "slower"]] },
   { id: "dont_understand", en: "I don't understand.", zh: "我听不懂。", needs: [["understand"]] },

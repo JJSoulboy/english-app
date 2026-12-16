@@ -51,6 +51,7 @@ const bag = LESSON0[0]; // "Do you need a bag?"
 test("grade: nothing heard is silent", () => equal(grade(bag, [], KIT).result, "silent"));
 test("grade: 'no thanks' fits the bag question", () => equal(grade(bag, ["no thanks"], KIT).result, "good"));
 test("grade: 'sorry' is asking again", () => equal(grade(bag, ["sorry"], KIT).result, "ask_again"));
+test("grade: 'What?' counts as asking again", () => equal(grade(bag, ["What?"], KIT).result, "ask_again"));
 test("grade: 'slowly please' asks for slow", () => equal(grade(bag, ["slowly please"], KIT).slow, true));
 test("grade: a fitting answer beats asking again", () => equal(grade(bag, ["sorry no thank you"], KIT).result, "good"));
 test("grade: unrelated words are a miss", () => equal(grade(bag, ["banana"], KIT).result, "miss"));
