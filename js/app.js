@@ -47,7 +47,7 @@ function person(shirt) {
 }
 
 let index = 0;     // which drill we're on
-let answered = 0;  // drills where she spoke up with a kit phrase
+const answeredDrills = new Set(); // drills where she spoke up with a kit phrase (a Set, so going back never counts one twice)
 let talkTurn = 0;  // so an old line finishing doesn't stop the animation of a newer one
 
 function show(html) {
@@ -113,7 +113,7 @@ function startScreen() {
   });
   on("start", () => {
     index = 0;
-    answered = 0;
+    answeredDrills.clear();
     drillScreen();
   });
 }
@@ -121,13 +121,13 @@ function startScreen() {
 function drillScreen() {
   const item = LESSON0[index];
   const colour = SCENE_COLOURS[item.scene] || "#1f9d8b";
-  let counted = false; // count each drill at most once
   show(`
     <section class="stage" style="--scene:${colour}">
       <div class="top">
+        <button id="home" class="tool small">首页</button>
         <p class="scene">${item.scene}</p>
         <div class="dots" aria-label="第 ${index + 1} 句，共 ${LESSON0.length} 句">
-          ${LESSON0.map((_, i) => `<i class="${i < index ? "done" : i === index ? "now" : ""}"></i>`).join("")}
+          ${LESSON0.map((_, i) => `<i class="${i === index ? "now" : answeredDrills.has(i) ? "done" : ""}"></i>`).join("")}
         </div>
       </div>
       <div class="stranger" id="stranger">
@@ -145,7 +145,10 @@ function drillScreen() {
       <p class="hint">对方说了一句话。听一听，然后用英语回答。</p>
       <button id="answer" class="mic">${ICON.mic}<span id="answer-label">按一下，回答</span></button>
       <div id="feedback" class="feedback" aria-live="polite"></div>
-      <button id="next" class="next" hidden>下一个</button>
+      <div class="nav">
+        <button id="prev" class="secondary">← 上一句</button>
+        <button id="next" class="secondary">${index === LESSON0.length - 1 ? "完成" : "下一句 →"}</button>
+      </div>
     </section>
   `);
 
@@ -170,6 +173,8 @@ function drillScreen() {
     speak(item.zh, 1, "zh-CN");
   });
   on("next", nextDrill);
+  on("prev", previousDrill);
+  on("home", startScreen);
 
   answerButton.addEventListener("click", async () => {
     micState("waiting", "准备中…");
@@ -192,9 +197,8 @@ function drillScreen() {
     }
 
     if (result === "good" || result === "ask_again") {
-      if (!counted) answered++;
-      counted = true;
-      nextButton.hidden = false;
+      answeredDrills.add(index);
+      nextButton.className = "primary"; // done here: make "next" the obvious tap
       feedback.className = "feedback good";
     }
     if (result === "good") {
@@ -218,12 +222,19 @@ function drillScreen() {
       const phrase = line(best.en, "en");
       phrase.lang = "en";
       feedback.append(line("没关系。可以这样说："), phrase, line(best.zh), hear);
-      nextButton.hidden = false; // never trap her on one drill
     }
     feedback.append(line("听到：" + guesses[0], "heard"));
   });
 
   strangerSays(item.en, REAL_SPEED); // runs inside the tap that opened this screen, so iPhone allows it
+}
+
+function previousDrill() {
+  if (index === 0) startScreen();
+  else {
+    index--;
+    drillScreen();
+  }
 }
 
 function nextDrill() {
@@ -237,15 +248,15 @@ function doneScreen() {
     <section class="done">
       ${ICON.star}
       <h1>完成了！</h1>
-      <p class="score">${answered}<small> / ${LESSON0.length}</small></p>
-      <p>今天开口回答了 ${answered} 句。明天再来！</p>
+      <p class="score">${answeredDrills.size}<small> / ${LESSON0.length}</small></p>
+      <p>今天开口回答了 ${answeredDrills.size} 句。明天再来！</p>
       <button id="again" class="primary">再练一次</button>
       <button id="home" class="secondary">回到开始</button>
     </section>
   `);
   on("again", () => {
     index = 0;
-    answered = 0;
+    answeredDrills.clear();
     drillScreen();
   });
   on("home", startScreen);
