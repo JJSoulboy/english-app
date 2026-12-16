@@ -1,0 +1,44 @@
+import { words, matchKit } from "./match.js";
+import { KIT } from "./kit.js";
+
+const results = [];
+
+function test(name, fn) {
+  try {
+    fn();
+    results.push({ name, ok: true });
+  } catch (error) {
+    results.push({ name, ok: false, why: error.message });
+  }
+}
+
+function equal(actual, expected) {
+  const a = JSON.stringify(actual);
+  const b = JSON.stringify(expected);
+  if (a !== b) throw new Error("expected " + b + ", got " + a);
+}
+
+test("words: lowercase, no punctuation", () => equal(words("Sorry?"), ["sorry"]));
+test("words: expands n't", () => equal(words("I don't understand."), ["i", "do", "not", "understand"]));
+test("words: curly apostrophe from iPhone", () => equal(words("I don’t"), ["i", "do", "not"]));
+
+for (const phrase of KIT) {
+  test("kit phrase matches its own text: " + phrase.en, () => {
+    if (!matchKit([phrase.en], KIT).includes(phrase.id)) throw new Error("no match");
+  });
+}
+
+test("one answer can match two phrases", () => equal(matchKit(["No, thank you."], KIT), ["no", "thank_you"]));
+test("needs every group: 'English' alone is not 'a little English'", () => equal(matchKit(["English"], KIT), []));
+test("loose: 'slow please' counts as 'Slowly, please.'", () => equal(matchKit(["slow please"], KIT), ["slowly"]));
+test("looks at every guess, not just the first", () => equal(matchKit(["so free", "sorry"], KIT), ["sorry"]));
+test("'I don't know' is not 'No'", () => equal(matchKit(["I don't know"], KIT), []));
+test("unrelated words match nothing", () => equal(matchKit(["banana"], KIT), []));
+test("nothing heard matches nothing", () => equal(matchKit([], KIT), []));
+
+const failed = results.filter((r) => !r.ok);
+document.getElementById("summary").textContent =
+  failed.length === 0 ? "全部通过 All " + results.length + " passed" : failed.length + " failed";
+document.getElementById("results").innerHTML = results
+  .map((r) => "<li>" + (r.ok ? "✅ " : "❌ ") + r.name + (r.ok ? "" : " — " + r.why) + "</li>")
+  .join("");
