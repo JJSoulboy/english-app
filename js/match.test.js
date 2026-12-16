@@ -1,6 +1,7 @@
 import { words, matchKit } from "./match.js";
 import { KIT } from "./kit.js";
 import { LESSON0 } from "./lesson0.js";
+import { grade } from "./grade.js";
 
 const results = [];
 
@@ -45,6 +46,14 @@ for (const item of LESSON0) {
     }
   });
 }
+
+const bag = LESSON0[0]; // "Do you need a bag?"
+test("grade: nothing heard is silent", () => equal(grade(bag, [], KIT).result, "silent"));
+test("grade: 'no thanks' fits the bag question", () => equal(grade(bag, ["no thanks"], KIT).result, "good"));
+test("grade: 'sorry' is asking again", () => equal(grade(bag, ["sorry"], KIT).result, "ask_again"));
+test("grade: 'slowly please' asks for slow", () => equal(grade(bag, ["slowly please"], KIT).slow, true));
+test("grade: a fitting answer beats asking again", () => equal(grade(bag, ["sorry no thank you"], KIT).result, "good"));
+test("grade: unrelated words are a miss", () => equal(grade(bag, ["banana"], KIT).result, "miss"));
 
 const failed = results.filter((r) => !r.ok);
 document.getElementById("summary").textContent =
