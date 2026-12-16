@@ -3,6 +3,7 @@ import { KIT } from "./kit.js";
 import { LESSON0 } from "./lesson0.js";
 import { grade } from "./grade.js";
 import { pickRandom } from "./pick.js";
+import { LESSONS } from "./lessons.js";
 
 const results = [];
 
@@ -39,13 +40,20 @@ test("'I don't know' is not 'No'", () => equal(matchKit(["I don't know"], KIT), 
 test("unrelated words match nothing", () => equal(matchKit(["banana"], KIT), []));
 test("nothing heard matches nothing", () => equal(matchKit([], KIT), []));
 
-const kitIds = KIT.map((phrase) => phrase.id);
-for (const item of LESSON0) {
-  test("lesson 0 uses real kit ids: " + item.en, () => {
-    for (const id of [...item.good, item.best]) {
-      if (!kitIds.includes(id)) throw new Error("unknown kit id " + id);
-    }
-  });
+for (const lesson of LESSONS) {
+  const ids = [...KIT, ...lesson.phrases].map((phrase) => phrase.id);
+  for (const item of lesson.drills) {
+    test("lesson " + lesson.number + " uses real phrase ids: " + item.en, () => {
+      for (const id of [...item.good, item.best]) {
+        if (!ids.includes(id)) throw new Error("unknown phrase id " + id);
+      }
+    });
+  }
+  for (const phrase of lesson.phrases) {
+    test("lesson " + lesson.number + " phrase matches its own text: " + phrase.en, () => {
+      if (!matchKit([phrase.en], lesson.phrases).includes(phrase.id)) throw new Error("no match");
+    });
+  }
 }
 
 const bag = LESSON0[0]; // "Do you need a bag?"
@@ -70,6 +78,13 @@ test("pickRandom: does not change the original list", () => {
 });
 test("pickRandom: same random numbers give the same order", () =>
   equal(pickRandom([1, 2, 3, 4], 4, () => 0), [2, 3, 4, 1]));
+
+const checkout = LESSONS[1];
+const checkoutPhrases = [...KIT, ...checkout.phrases];
+test("checkout: 'card please' answers 'card or cash?'", () =>
+  equal(grade(checkout.drills[5], ["card please"], checkoutPhrases).result, "good"));
+test("checkout: 'you too' answers 'have a great day'", () =>
+  equal(grade(checkout.drills[8], ["thank you you too"], checkoutPhrases).result, "good"));
 
 const failed = results.filter((r) => !r.ok);
 document.getElementById("summary").textContent =

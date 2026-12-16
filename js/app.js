@@ -2,15 +2,14 @@
 // Each screen function replaces the contents of <main id="app"> and wires up its buttons.
 import { speak, listen, listenErrorMessage, canListen } from "./speech.js";
 import { KIT } from "./kit.js";
-import { LESSON0 } from "./lesson0.js";
+import { LESSONS } from "./lessons.js";
 import { grade } from "./grade.js";
 import { pickRandom } from "./pick.js";
 
 const REAL_SPEED = 1;
-const SLOW = 0.6;
-const DRILLS_PER_SESSION = 8; // short sessions: she practises whenever she has a free moment
+const GENTLE_SPEED = 0.75; // the "slow round" of a scene lesson
+const SLOW = 0.6;          // the 慢一点 button
 const app = document.getElementById("app");
-const kitById = Object.fromEntries(KIT.map((phrase) => [phrase.id, phrase]));
 
 // Each place gets its own background colour, so drills feel like different scenes.
 const SCENE_COLOURS = {
@@ -54,10 +53,15 @@ function person(shirt) {
     </svg>`;
 }
 
-let drills = [];   // this session's drills, picked at random from LESSON0
-let index = 0;     // which drill we're on
-const answeredDrills = new Set(); // drills where she spoke up with a kit phrase (a Set, so going back never counts one twice)
-let talkTurn = 0;  // so an old line finishing doesn't stop the animation of a newer one
+// What's being practised right now.
+let lesson = null;    // the lesson object from lessons.js
+let phrases = KIT;    // phrases she can say in it: the kit + the lesson's own
+let phraseById = {};
+let drills = [];      // this session's lines, in the order she'll hear them
+let speed = REAL_SPEED;
+let index = 0;        // which drill we're on
+const answeredDrills = new Set(); // drills where she spoke up (a Set, so going back never counts one twice)
+let talkTurn = 0;     // so an old line finishing doesn't stop the animation of a newer one
 
 function show(html) {
   app.innerHTML = html;
@@ -86,56 +90,114 @@ function strangerSays(text, rate) {
   });
 }
 
-function startScreen() {
-  const intro = "外国人跟你说话，听不懂也没关系。学会下面这几句，什么时候都能用。";
+// A list of phrases, each a big button that plays it.
+function phraseButtons(list) {
+  return `
+    <ul class="kit">
+      ${list.map((phrase) => `
+        <li>
+          <button class="say" data-id="${phrase.id}">
+            <span class="icon">${ICON.play}</span>
+            <span class="en" lang="en">${phrase.en}</span>
+            <span class="zh">${phrase.zh}</span>
+          </button>
+        </li>`).join("")}
+    </ul>`;
+}
+
+function wirePhraseButtons(list) {
+  const byId = Object.fromEntries(list.map((phrase) => [phrase.id, phrase]));
+  app.querySelectorAll(".say").forEach((button) => {
+    button.addEventListener("click", () => speak(byId[button.dataset.id].en, REAL_SPEED));
+  });
+}
+
+const browserWarning = canListen()
+  ? ""
+  : `<p class="warn">这个浏览器不能听你说话。请用 iPhone 的 Safari，或电脑上的 Chrome。</p>`;
+
+function homeScreen() {
   show(`
     <section class="hero">
-      <p class="kicker">第 0 课</p>
-      <h1>不要怕，<br>开口说</h1>
-      <p>${intro}</p>
-      <button id="intro-audio" class="tool">${ICON.play}听中文说明</button>
+      <p class="kicker">英语练习</p>
+      <h1>听得懂，<br>说得出</h1>
+      <p>每次几分钟。听外国人说话，用英语回答。</p>
       <div class="hero-art">
         ${person("#1f9d8b")}
-        <div class="bubble said" lang="en">Sorry?</div>
+        <div class="bubble said" lang="en">Hi there!</div>
       </div>
     </section>
     <section class="kit-band">
-      <h2>救命的几句话</h2>
-      <p class="sub">点一下，听发音</p>
-      <ul class="kit">
-        ${KIT.map((phrase) => `
+      <h2>选一课</h2>
+      <ul class="lessons">
+        ${LESSONS.map((item, i) => `
           <li>
-            <button class="say" data-id="${phrase.id}">
-              <span class="icon">${ICON.play}</span>
-              <span class="en" lang="en">${phrase.en}</span>
-              <span class="zh">${phrase.zh}</span>
+            <button class="lesson" data-i="${i}" style="--scene:${item.colour}">
+              <span class="num">第 ${item.number} 课</span>
+              <span class="name">${item.title}</span>
+              <span class="zh">${item.summary}</span>
             </button>
           </li>`).join("")}
       </ul>
-      ${canListen() ? "" : `<p class="warn">这个浏览器不能听你说话。请用 iPhone 的 Safari，或电脑上的 Chrome。</p>`}
-      <button id="start" class="primary">开始练习</button>
+      ${browserWarning}
     </section>
   `);
-  on("intro-audio", () => speak(intro + "准备好了，就按开始练习。", 1, "zh-CN"));
-  app.querySelectorAll(".say").forEach((button) => {
-    button.addEventListener("click", () => speak(kitById[button.dataset.id].en, REAL_SPEED));
+  app.querySelectorAll(".lesson").forEach((button) => {
+    button.addEventListener("click", () => introScreen(LESSONS[Number(button.dataset.i)]));
   });
-  on("start", () => {
-    drills = pickRandom(LESSON0, DRILLS_PER_SESSION);
-    index = 0;
-    answeredDrills.clear();
-    drillScreen();
-  });
+}
+
+function introScreen(chosen) {
+  show(`
+    <section class="hero" style="background:${chosen.colour}">
+      <button id="home" class="tool small">首页</button>
+      <p class="kicker">第 ${chosen.number} 课</p>
+      <h1>${chosen.title}</h1>
+      <p>${chosen.intro}</p>
+      <button id="intro-audio" class="tool">${ICON.play}听中文说明</button>
+      <div class="hero-art">
+        ${person(chosen.colour === "#1f9d8b" ? "#ff5a3c" : "#1f9d8b")}
+        <div class="bubble said" lang="en">${chosen.sample}</div>
+      </div>
+    </section>
+    <section class="kit-band">
+      <h2>${chosen.number === 0 ? "救命的几句话" : "这一课要说的话"}</h2>
+      <p class="sub">点一下，听发音</p>
+      ${phraseButtons(chosen.teach)}
+      ${browserWarning}
+      ${chosen.slowFirst
+        ? `<button id="go-gentle" class="primary">开始（慢速）</button>
+           <button id="go" class="secondary">真实速度</button>`
+        : `<button id="go" class="primary">开始练习</button>`}
+    </section>
+  `);
+  wirePhraseButtons(chosen.teach);
+  on("home", homeScreen);
+  on("intro-audio", () => speak(chosen.intro + "准备好了，就按开始。", 1, "zh-CN"));
+  on("go", () => startLesson(chosen, REAL_SPEED));
+  if (chosen.slowFirst) on("go-gentle", () => startLesson(chosen, GENTLE_SPEED));
+}
+
+function startLesson(chosen, chosenSpeed) {
+  lesson = chosen;
+  phrases = [...KIT, ...lesson.phrases];
+  phraseById = Object.fromEntries(phrases.map((phrase) => [phrase.id, phrase]));
+  drills = lesson.pick ? pickRandom(lesson.drills, lesson.pick) : lesson.drills;
+  speed = chosenSpeed;
+  index = 0;
+  answeredDrills.clear();
+  drillScreen();
 }
 
 function drillScreen() {
   const item = drills[index];
-  const colour = SCENE_COLOURS[item.scene] || "#1f9d8b";
+  const scene = item.scene || lesson.scene;
+  const colour = SCENE_COLOURS[scene] || "#1f9d8b";
   show(`
     <section class="stage" style="--scene:${colour}">
       <div class="top">
         <button id="home" class="tool small">首页</button>
-        <p class="scene">${item.scene}</p>
+        <p class="scene">${scene}</p>
         <div class="dots" aria-label="第 ${index + 1} 句，共 ${drills.length} 句">
           ${drills.map((_, i) => `<i class="${i === index ? "now" : answeredDrills.has(i) ? "done" : ""}"></i>`).join("")}
         </div>
@@ -174,7 +236,8 @@ function drillScreen() {
     answerLabel.textContent = label;
   }
 
-  on("replay", () => strangerSays(item.en, REAL_SPEED));
+  on("home", homeScreen);
+  on("replay", () => strangerSays(item.en, speed));
   on("slow", () => strangerSays(item.en, SLOW));
   on("help", () => {
     const meaning = document.getElementById("meaning");
@@ -184,7 +247,6 @@ function drillScreen() {
   });
   on("next", nextDrill);
   on("prev", previousDrill);
-  on("home", startScreen);
 
   answerButton.addEventListener("click", async () => {
     micState("waiting", "准备中…");
@@ -200,7 +262,7 @@ function drillScreen() {
     }
     micState("", "再说一次");
 
-    const { result, said, slow } = grade(item, guesses, KIT);
+    const { result, said, slow } = grade(item, guesses, phrases);
     if (result === "silent") {
       feedback.append(line("没听到声音。请按话筒，再说一次。", "big"));
       return;
@@ -217,18 +279,18 @@ function drillScreen() {
       bubble.lang = "en";
       bubble.classList.add("said");
       feedback.append(
-        line("很好！你说的是：" + kitById[usedId].en, "big"),
+        line("很好！你说的是：" + phraseById[usedId].en, "big"),
         line("对方说的是：" + item.en + "（" + item.zh + "）"),
       );
     } else if (result === "ask_again") {
       feedback.append(line("很好！听不懂就这样说。", "big"), line("你听，对方再说一遍。"));
-      strangerSays(item.en, slow ? SLOW : REAL_SPEED);
+      strangerSays(item.en, slow ? SLOW : speed);
     } else {
-      const best = kitById[item.best];
+      const best = phraseById[item.best];
       const hear = document.createElement("button");
       hear.className = "tool";
       hear.innerHTML = ICON.play + "听这句";
-      hear.addEventListener("click", () => speak(best.en, REAL_SPEED));
+      hear.addEventListener("click", () => speak(best.en, GENTLE_SPEED));
       const phrase = line(best.en, "en");
       phrase.lang = "en";
       feedback.append(line("没关系。可以这样说："), phrase, line(best.zh), hear);
@@ -236,11 +298,11 @@ function drillScreen() {
     feedback.append(line("听到：" + guesses[0], "heard"));
   });
 
-  strangerSays(item.en, REAL_SPEED); // runs inside the tap that opened this screen, so iPhone allows it
+  strangerSays(item.en, speed); // runs inside the tap that opened this screen, so iPhone allows it
 }
 
 function previousDrill() {
-  if (index === 0) startScreen();
+  if (index === 0) introScreen(lesson);
   else {
     index--;
     drillScreen();
@@ -254,23 +316,23 @@ function nextDrill() {
 }
 
 function doneScreen() {
+  const gentle = speed < REAL_SPEED;
   show(`
-    <section class="done">
+    <section class="done" style="background:${lesson.colour}">
       ${ICON.star}
       <h1>完成了！</h1>
       <p class="score">${answeredDrills.size}<small> / ${drills.length}</small></p>
-      <p>今天开口回答了 ${answeredDrills.size} 句。明天再来！</p>
-      <button id="again" class="primary">再练一次</button>
-      <button id="home" class="secondary">回到开始</button>
+      <p>今天开口回答了 ${answeredDrills.size} 句。${gentle ? "下一步：用真实速度再练一次。" : "明天再来！"}</p>
+      ${gentle
+        ? `<button id="faster" class="primary">真实速度再练一次</button>
+           <button id="again" class="secondary">慢速再练一次</button>`
+        : `<button id="again" class="primary">再练一次</button>`}
+      <button id="home" class="secondary">回到首页</button>
     </section>
   `);
-  on("again", () => {
-    drills = pickRandom(LESSON0, DRILLS_PER_SESSION);
-    index = 0;
-    answeredDrills.clear();
-    drillScreen();
-  });
-  on("home", startScreen);
+  on("again", () => startLesson(lesson, speed));
+  if (gentle) on("faster", () => startLesson(lesson, REAL_SPEED));
+  on("home", homeScreen);
 }
 
-startScreen();
+homeScreen();
