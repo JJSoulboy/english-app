@@ -21,7 +21,8 @@ export function canListen() {
 // Listen for one English answer. Resolves with the browser's guesses for what was said
 // (best guess first), or [] if it heard nothing. Rejects with an error code such as
 // "not-allowed" (no mic permission) or "unsupported" (browser can't do it).
-export function listen(maxMs = 6000) {
+// onStart is called when the mic is really on: only then should we tell her to speak.
+export function listen({ maxMs = 6000, onStart } = {}) {
   return new Promise((resolve, reject) => {
     const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!Recognition) {
@@ -32,15 +33,23 @@ export function listen(maxMs = 6000) {
 
     const rec = new Recognition();
     rec.lang = "en-US";
-    rec.interimResults = false;
+    rec.interimResults = true; // keep partial guesses: short words like "What?" often never get a final one
     rec.maxAlternatives = 3; // several guesses help with a beginner's accent
 
     let heard = [];
+    let partial = "";
     let failed = false;
     const timer = setTimeout(() => rec.stop(), maxMs);
 
+    rec.onstart = () => {
+      if (onStart) onStart();
+    };
     rec.onresult = (event) => {
-      heard = Array.from(event.results[0], (alt) => alt.transcript);
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        const result = event.results[i];
+        if (result.isFinal) heard = Array.from(result, (alt) => alt.transcript);
+        else partial = result[0].transcript;
+      }
     };
     rec.onerror = (event) => {
       if (event.error === "no-speech" || event.error === "aborted") return; // treat as "heard nothing"
@@ -50,7 +59,9 @@ export function listen(maxMs = 6000) {
     };
     rec.onend = () => {
       clearTimeout(timer);
-      if (!failed) resolve(heard);
+      if (failed) return;
+      if (heard.length === 0 && partial.trim()) heard = [partial]; // fall back to the partial guess
+      resolve(heard);
     };
     rec.start();
   });

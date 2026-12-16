@@ -91,11 +91,11 @@ function drillScreen() {
 
   answerButton.addEventListener("click", async () => {
     answerButton.disabled = true;
-    answerButton.textContent = "🎤 正在听…请说";
+    answerButton.textContent = "🎤 准备中…";
     feedback.replaceChildren();
     let guesses;
     try {
-      guesses = await listen();
+      guesses = await listen({ onStart: () => (answerButton.textContent = "🎤 请说！") });
     } catch (error) {
       feedback.append(line(listenErrorMessage(error), "warn"));
       answerButton.disabled = false;
