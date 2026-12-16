@@ -1,0 +1,82 @@
+/* Phone first: one column, large text, buttons easy to hit with a thumb. */
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-size: 20px;
+  line-height: 1.5;
+  color: #1d1d1f;
+  background: #faf8f4;
+}
+
+main {
+  max-width: 34rem;
+  margin: 0 auto;
+  padding: 1.25rem 1rem 3rem;
+}
+
+h1 { font-size: 1.6rem; margin: 0.5rem 0 1rem; }
+
+button {
+  font: inherit;
+  border: none;
+  border-radius: 14px;
+  cursor: pointer;
+  touch-action: manipulation; /* no double-tap zoom delay on iPhone */
+}
+button:disabled { opacity: 0.6; }
+
+.big {
+  display: block;
+  width: 100%;
+  min-height: 4.5rem;
+  margin: 1.25rem 0;
+  font-size: 1.5rem;
+  font-weight: 600;
+  color: #fff;
+  background: #2e7d4f;
+}
+
+.mid {
+  min-height: 3.25rem;
+  padding: 0 1rem;
+  margin: 0.25rem 0;
+  background: #e7e2d8;
+}
+
+.next {
+  display: block;
+  width: 100%;
+  min-height: 3.5rem;
+  margin-top: 1rem;
+  font-size: 1.3rem;
+  background: #e7e2d8;
+}
+.next[hidden], .meaning[hidden] { display: none; }
+
+.row { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+.row .mid { flex: 1; }
+
+.kit { list-style: none; padding: 0; margin: 1rem 0; }
+.kit li {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.6rem 0;
+  border-bottom: 1px solid #e7e2d8;
+}
+.say {
+  flex: none;
+  width: 3rem;
+  height: 3rem;
+  background: #e7e2d8;
+}
+
+.en { font-weight: 600; font-size: 1.15em; }
+.progress { color: #6b6b6b; margin: 0; }
+.meaning { font-size: 1.2rem; }
+.heard { color: #6b6b6b; font-size: 0.9rem; }
+.warn { color: #a3361f; }
+
+#feedback p { margin: 0.4rem 0; }
