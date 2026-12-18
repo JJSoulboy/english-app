@@ -1,0 +1,285 @@
+"""Small server between the public app and a private LLM: the "real conversation" at the end of a lesson.
+
+Why a server at all: the model has no password and must never be reachable from a public page.
+This program is the only thing the page talks to, and it only lets the model play one role:
+  - it writes the model's instructions itself; the page only sends the learner's words,
+  - each conversation lives here (the page can't rewrite what the model said),
+  - inputs, replies, turns and conversations per day are all capped.
+Nothing the learner says is logged or kept: conversations are in memory and expire after an hour.
+
+Standard library only. Settings come from environment variables (see Config).
+"""
+
+import json
+import os
+import re
+import secrets
+import threading
+import time
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+
+class Config:
+    llm_url = os.environ.get("LLM_URL", "http://127.0.0.1:11434/v1")  # OpenAI-compatible base URL
+    llm_model = os.environ.get("LLM_MODEL", "qwen3.6:35b-a3b")
+    host = os.environ.get("HOST", "127.0.0.1")
+    port = int(os.environ.get("PORT", "8090"))
+    allowed_origins = os.environ.get(
+        "ALLOWED_ORIGINS", "https://jjsoulboy.github.io,http://127.0.0.1:8080,http://localhost:8080"
+    ).split(",")
+    max_said_chars = 160         # one spoken answer; longer input is refused, not sent to the model
+    max_learner_turns = 14       # then the other person wraps up
+    max_reply_tokens = 120       # one short sentence + its translation
+    max_conversations_per_day = 60
+    conversation_ttl_s = 3600
+
+
+# What the model plays in each scene. Only these exist; the page picks one by name.
+SCENES = {
+    "checkout": {
+        "role": "a friendly cashier at a US supermarket checkout",
+        "flow": (
+            "greet the customer; ask if they found everything okay; ask about a rewards card; "
+            "ask if they need a bag; tell them the total (make up a realistic amount); "
+            "ask card or cash; ask if they want the receipt; say goodbye"
+        ),
+        "opening": "(The customer walks up to your register with a few groceries. Start the conversation.)",
+    },
+}
+
+
+def system_prompt(scene):
+    s = SCENES[scene]
+    return f"""You are {s["role"]}. You are talking out loud with a customer who is a beginner English learner (their first language is Chinese).
+The customer's words come from speech recognition, so they may be misheard or incomplete.
+
+Rules:
+- Say ONE short, natural sentence at a time (under 15 words), the way real people talk. Vary your wording; don't sound like a textbook.
+- Go through the conversation in this order, one step per turn: {s["flow"]}.
+- If the customer says something like "Sorry?", "What?", "Again?" or "Slowly", say your last sentence again in simpler words.
+- If you can't tell what they meant, make a friendly guess or ask a simple yes/no question, then continue.
+- Stay in this scene. If the customer says something unrelated, gently bring it back to the checkout.
+- Never write Chinese in "en".
+
+Answer only with JSON: {{"en": "what you say", "zh": "simplified Chinese translation of en", "end": false}}
+Set "end" to true only in your final goodbye turn."""
+
+
+FEEDBACK_PROMPT = """You are a kind English teacher for a Chinese-speaking beginner.
+Below is a practice conversation. Give short, encouraging feedback in simplified Chinese.
+Asking "Sorry?", "Again?" or "Slowly, please" counts as a good move: the goal is to keep talking instead of freezing.
+
+Answer only with JSON:
+{"good": "one short sentence in Chinese: what they did well",
+ "tip_en": "one short, natural English sentence they could use next time in this conversation",
+ "tip_zh": "one short sentence in Chinese: in what moment of the conversation to say it, and what it means there (not a word-by-word translation)"}
+Only use what the learner actually said in the conversation; don't invent mistakes."""
+
+
+def parse_reply(text):
+    """Model output -> {"en", "zh", "end"}. Tolerates code fences or stray text around the JSON."""
+    match = re.search(r"\{.*\}", text, re.S)
+    try:
+        data = json.loads(match.group(0)) if match else {}
+    except json.JSONDecodeError:
+        data = {}
+    en = str(data.get("en") or "").strip() or text.strip().strip("`").strip()
+    return {
+        "en": en[:200],
+        "zh": str(data.get("zh") or "").strip()[:200],
+        "end": bool(data.get("end", False)),
+    }
+
+
+def parse_feedback(text):
+    match = re.search(r"\{.*\}", text, re.S)
+    try:
+        data = json.loads(match.group(0)) if match else {}
+    except json.JSONDecodeError:
+        data = {}
+    return {key: str(data.get(key) or "").strip()[:300] for key in ("good", "tip_en", "tip_zh")}
+
+
+def call_llm(messages, max_tokens):
+    """One chat completion from the OpenAI-compatible endpoint. Thinking off for fast replies."""
+    body = {
+        "model": Config.llm_model,
+        "messages": messages,
+        "reasoning_effort": "none",
+        "max_tokens": max_tokens,
+        "temperature": 0.8,
+        "response_format": {"type": "json_object"},
+    }
+    request = urllib.request.Request(
+        Config.llm_url.rstrip("/") + "/chat/completions",
+        data=json.dumps(body).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+    )
+    with urllib.request.urlopen(request, timeout=180) as response:  # cold model load can take a minute
+        data = json.loads(response.read().decode("utf-8"))
+    return data["choices"][0]["message"]["content"]
+
+
+class TalkError(Exception):
+    def __init__(self, status, message):
+        super().__init__(message)
+        self.status = status
+
+
+class Talks:
+    """All conversations in memory. llm is a parameter so tests can use a fake model."""
+
+    def __init__(self, llm=call_llm, clock=time.time):
+        self.llm = llm
+        self.clock = clock
+        self.conversations = {}
+        self.day = None
+        self.started_today = 0
+        self.lock = threading.Lock()
+
+    def _forget_old(self):
+        now = self.clock()
+        for cid in [c for c, v in self.conversations.items() if now - v["created"] > Config.conversation_ttl_s]:
+            del self.conversations[cid]
+
+    def _get(self, cid):
+        conversation = self.conversations.get(cid)
+        if not conversation:
+            raise TalkError(404, "conversation not found or expired")
+        return conversation
+
+    def start(self, scene):
+        if scene not in SCENES:
+            raise TalkError(400, "unknown scene")
+        with self.lock:
+            self._forget_old()
+            today = time.strftime("%Y-%m-%d", time.localtime(self.clock()))
+            if today != self.day:
+                self.day, self.started_today = today, 0
+            if self.started_today >= Config.max_conversations_per_day:
+                raise TalkError(429, "daily limit reached")
+            self.started_today += 1
+        messages = [
+            {"role": "system", "content": system_prompt(scene)},
+            {"role": "user", "content": SCENES[scene]["opening"]},
+        ]
+        reply = parse_reply(self.llm(messages, Config.max_reply_tokens))
+        messages.append({"role": "assistant", "content": json.dumps(reply, ensure_ascii=False)})
+        cid = secrets.token_urlsafe(16)
+        with self.lock:
+            self.conversations[cid] = {
+                "scene": scene, "messages": messages, "turns": 0, "created": self.clock(), "done": reply["end"],
+            }
+        return {"id": cid, **reply}
+
+    def say(self, cid, said):
+        said = " ".join(str(said or "").split())
+        if not said:
+            raise TalkError(400, "nothing said")
+        if len(said) > Config.max_said_chars:
+            raise TalkError(400, "too long")
+        with self.lock:
+            conversation = self._get(cid)
+            if conversation["done"]:
+                raise TalkError(409, "conversation is over")
+            conversation["turns"] += 1
+            last_turn = conversation["turns"] >= Config.max_learner_turns
+            messages = conversation["messages"] + [{"role": "user", "content": said}]
+        if last_turn:  # out of turns: ask for a goodbye now
+            messages = messages + [{"role": "system", "content": "Wrap up now: say a friendly goodbye and set end to true."}]
+        reply = parse_reply(self.llm(messages, Config.max_reply_tokens))
+        if last_turn:
+            reply["end"] = True
+        with self.lock:
+            conversation["messages"].append({"role": "user", "content": said})
+            conversation["messages"].append({"role": "assistant", "content": json.dumps(reply, ensure_ascii=False)})
+            conversation["done"] = reply["end"]
+        return reply
+
+    def transcript(self, cid):
+        lines = []
+        for message in self._get(cid)["messages"][2:]:
+            if message["role"] == "assistant":
+                lines.append("Other person: " + parse_reply(message["content"])["en"])
+            elif message["role"] == "user":
+                lines.append("Learner: " + message["content"])
+        return lines
+
+    def feedback(self, cid):
+        with self.lock:
+            lines = self.transcript(cid)
+            turns = self._get(cid)["turns"]
+        if turns == 0:
+            return {"turns": 0, "good": "", "tip_en": "", "tip_zh": ""}
+        messages = [
+            {"role": "system", "content": FEEDBACK_PROMPT},
+            {"role": "user", "content": "\n".join(lines)},
+        ]
+        return {"turns": turns, **parse_feedback(self.llm(messages, 300))}
+
+
+TALKS = Talks()
+
+
+class Handler(BaseHTTPRequestHandler):
+    def _cors(self):
+        origin = self.headers.get("Origin", "")
+        if origin in Config.allowed_origins:
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Vary", "Origin")
+
+    def _send(self, status, data):
+        body = json.dumps(data, ensure_ascii=False).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self._cors()
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_OPTIONS(self):  # CORS preflight
+        self.send_response(204)
+        self._cors()
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.send_header("Access-Control-Max-Age", "600")
+        self.end_headers()
+
+    def do_GET(self):
+        if self.path == "/talk/health":
+            self._send(200, {"ok": True, "scenes": list(SCENES)})
+        else:
+            self._send(404, {"error": "not found"})
+
+    def do_POST(self):
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+            if length > 2048:
+                raise TalkError(413, "request too large")
+            data = json.loads(self.rfile.read(length) or b"{}")
+            if self.path == "/talk/start":
+                result = TALKS.start(data.get("scene"))
+            elif self.path == "/talk/say":
+                result = TALKS.say(data.get("id"), data.get("said"))
+            elif self.path == "/talk/feedback":
+                result = TALKS.feedback(data.get("id"))
+            else:
+                raise TalkError(404, "not found")
+            self._send(200, result)
+        except TalkError as error:
+            self._send(error.status, {"error": str(error)})
+        except (ValueError, json.JSONDecodeError):
+            self._send(400, {"error": "bad request"})
+        except Exception as error:  # model down, timeout, ...
+            self.log_message("model error: %s", type(error).__name__)
+            self._send(502, {"error": "model unavailable"})
+
+    def log_message(self, fmt, *args):  # request line only: method, path, status. Never the learner's words.
+        print("%s %s" % (self.log_date_time_string(), fmt % args), flush=True)
+
+
+if __name__ == "__main__":
+    print(f"talk server on http://{Config.host}:{Config.port} -> {Config.llm_url}", flush=True)
+    ThreadingHTTPServer((Config.host, Config.port), Handler).serve_forever()
