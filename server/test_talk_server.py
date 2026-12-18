@@ -1,5 +1,6 @@
 """Run: python3 -m unittest discover server   (uses a fake model, no network)."""
 import json
+import os
 import unittest
 
 import talk_server as ts
@@ -40,6 +41,28 @@ class FeedbackParseTests(unittest.TestCase):
     def test_plain_tip_is_kept(self):
         text = json.dumps({"good": "好", "tip_en": "Card, please.", "tip_zh": "x"})
         self.assertEqual(ts.parse_feedback(text)["tip_en"], "Card, please.")
+
+
+class StaticTests(unittest.TestCase):
+    def setUp(self):
+        self.old = ts.Config.static_dir
+        ts.Config.static_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+
+    def tearDown(self):
+        ts.Config.static_dir = self.old
+
+    def test_app_files_are_served(self):
+        for path in ["/", "/index.html", "/js/app.js", "/css/style.css", "/js/app.js?x=1"]:
+            self.assertTrue(ts.static_path(path), path)
+
+    def test_everything_else_is_refused(self):
+        for path in ["/server/talk_server.py", "/CLAUDE.md", "/.git/config", "/js/../server/talk_server.py",
+                     "/js/%2e%2e/server/talk_server.py", "/tests/e2e.py", "/.gitignore", "/js/missing.js"]:
+            self.assertIsNone(ts.static_path(path), path)
+
+    def test_off_when_not_configured(self):
+        ts.Config.static_dir = ""
+        self.assertIsNone(ts.static_path("/index.html"))
 
 
 class TalkTests(unittest.TestCase):

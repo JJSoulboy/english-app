@@ -9,7 +9,7 @@ import sys
 from playwright.sync_api import sync_playwright
 
 APP = os.environ.get("APP", "http://127.0.0.1:8080")
-TALK = os.environ.get("TALK", "http://127.0.0.1:8090")
+TALK = os.environ.get("TALK", "http://127.0.0.1:8090")  # empty: the app is served by the talk server itself
 OUT = sys.argv[1] if len(sys.argv) > 1 else "."
 
 # Fake speech: recognition "hears" whatever the test queued in window.__answers;
@@ -69,7 +69,7 @@ with sync_playwright() as p:
     page.add_init_script(FAKE_SPEECH)
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
-    page.goto(APP + "/?talk=" + TALK)
+    page.goto(APP + ("/?talk=" + TALK if TALK else "/"))
     page.screenshot(path=f"{OUT}/1-home.png", full_page=True)
     page.click(".lesson[data-i='1']")
     page.click("#go")
@@ -110,7 +110,7 @@ with sync_playwright() as p:
     # 3. A browser without speech recognition: drills self-check, AI talk uses phrase buttons
     page = browser.new_page(viewport={"width": 390, "height": 844})
     page.add_init_script(NO_MIC)
-    page.goto(APP + "/?talk=" + TALK)
+    page.goto(APP + ("/?talk=" + TALK if TALK else "/"))
     page.click(".lesson[data-i='1']")
     page.click("#go")
     page.click("#answer")

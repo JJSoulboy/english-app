@@ -1,8 +1,22 @@
 // Client for the talk server (server/talk_server.py): the AI conversation at the end of a lesson.
-// The server address is not in the code: it's set once per device by opening the app with
-// ?talk=https://... in the address, and remembered on that device. No address = no AI button.
+// Where is the talk server? Not written in the code. Either:
+//   - the app was opened from the talk server itself (same address): found by findTalkServer(), or
+//   - it was set once on this device by opening the app with ?talk=https://... (remembered).
+// No server found = no AI button.
 
 const KEY = "talkApi";
+let sameOrigin = "";
+
+// Ask our own address whether it is a talk server. On GitHub Pages this is just a 404.
+export async function findTalkServer() {
+  try {
+    const response = await fetch("talk/health", { cache: "no-store" });
+    const data = await response.json();
+    if (response.ok && data.ok) sameOrigin = new URL(".", location.href).href.replace(/\/+$/, "");
+  } catch {
+    // not a talk server
+  }
+}
 
 export function talkApi() {
   const fromUrl = new URLSearchParams(location.search).get("talk");
@@ -10,7 +24,7 @@ export function talkApi() {
     if (fromUrl === "" || fromUrl === "off") localStorage.removeItem(KEY);
     else if (/^https:\/\/|^http:\/\/(127\.0\.0\.1|localhost)[:/]/.test(fromUrl)) localStorage.setItem(KEY, fromUrl.replace(/\/+$/, ""));
   }
-  return localStorage.getItem(KEY) || "";
+  return localStorage.getItem(KEY) || sameOrigin;
 }
 
 async function post(path, data, timeoutMs = 120000) {
@@ -37,5 +51,5 @@ export const talkFeedback = (id) => post("/talk/feedback", { id });
 
 export function talkErrorMessage(error) {
   if (error.message === "daily limit reached") return "今天的 AI 对话次数用完了，明天再来！";
-  return "现在连不上 AI 对话，请稍后再试。";
+  return "现在连不上 AI 对话。请刷新页面，或稍后再试。";
 }

@@ -1,7 +1,7 @@
 // The app's screens: home -> lesson intro -> one drill at a time -> done -> (optional) AI conversation.
 // Each screen function replaces the contents of <main id="app"> and wires up its buttons.
 import { speak, listen, listenErrorMessage, canListen, unlockSpeech } from "./speech.js";
-import { talkApi, startTalk, sayToTalk, talkFeedback, talkErrorMessage } from "./talk.js";
+import { talkApi, findTalkServer, startTalk, sayToTalk, talkFeedback, talkErrorMessage } from "./talk.js";
 import { KIT } from "./kit.js";
 import { LESSONS } from "./lessons.js";
 import { grade } from "./grade.js";
@@ -551,4 +551,5 @@ async function talkFeedbackScreen(talkId) {
 }
 
 talkApi(); // read ?talk=... from the address once, so it's remembered on this device
+findTalkServer(); // in the background: by the time a lesson ends, we know if the AI is here
 homeScreen();

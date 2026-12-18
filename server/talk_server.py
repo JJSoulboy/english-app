@@ -11,6 +11,7 @@ Standard library only. Settings come from environment variables (see Config).
 """
 
 import json
+import mimetypes
 import os
 import re
 import secrets
@@ -33,6 +34,27 @@ class Config:
     max_reply_tokens = 120       # one short sentence + its translation
     max_conversations_per_day = 60
     conversation_ttl_s = 3600
+    # Optional: also serve the app itself from this folder, so app and AI share one address
+    # (behind a login, the login cookie then works in every browser). Empty = API only.
+    static_dir = os.environ.get("STATIC_DIR", "")
+
+
+# Only these app files are served; never the server code, tests or dotfiles.
+STATIC_FILES = re.compile(r"^/(index\.html|tests\.html|(css|js)/[a-z0-9_.-]+\.(css|js))$")
+
+
+def static_path(url_path):
+    """URL path -> file path inside static_dir, or None if it isn't an app file."""
+    path = url_path.split("?", 1)[0].split("#", 1)[0]
+    if path == "/":
+        path = "/index.html"
+    if not Config.static_dir or not STATIC_FILES.match(path):
+        return None
+    root = os.path.realpath(Config.static_dir)
+    full = os.path.realpath(os.path.join(root, path.lstrip("/")))
+    if not full.startswith(root + os.sep) or not os.path.isfile(full):
+        return None
+    return full
 
 
 # What the model plays in each scene. Only these exist; the page picks one by name.
@@ -255,8 +277,22 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/talk/health":
             self._send(200, {"ok": True, "scenes": list(SCENES)})
-        else:
+            return
+        full = static_path(self.path)
+        if not full:
             self._send(404, {"error": "not found"})
+            return
+        with open(full, "rb") as f:
+            body = f.read()
+        kind = mimetypes.guess_type(full)[0] or "application/octet-stream"
+        if kind.startswith("text/") or kind.endswith("javascript"):
+            kind += "; charset=utf-8"
+        self.send_response(200)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-cache")  # always check for a newer version
+        self.end_headers()
+        self.wfile.write(body)
 
     def do_POST(self):
         try:
