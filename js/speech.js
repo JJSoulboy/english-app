@@ -14,6 +14,14 @@ export function speak(text, rate = 1, lang = "en-US") {
   });
 }
 
+// Phones only allow speech that starts from a tap. Call this inside a tap when the voice will
+// play later (e.g. after waiting for the server): a silent utterance "unlocks" speech for the page.
+export function unlockSpeech() {
+  const silent = new SpeechSynthesisUtterance(" ");
+  silent.volume = 0;
+  speechSynthesis.speak(silent);
+}
+
 export function canListen() {
   return Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
 }

@@ -32,6 +32,16 @@ class ParseTests(unittest.TestCase):
         self.assertEqual(ts.parse_reply("Hello there!"), {"en": "Hello there!", "zh": "", "end": False})
 
 
+class FeedbackParseTests(unittest.TestCase):
+    def test_wrapper_is_removed_from_tip(self):
+        text = json.dumps({"good": "好", "tip_en": "You can say 'I don't have a rewards card.'", "tip_zh": "x"})
+        self.assertEqual(ts.parse_feedback(text)["tip_en"], "I don't have a rewards card.")
+
+    def test_plain_tip_is_kept(self):
+        text = json.dumps({"good": "好", "tip_en": "Card, please.", "tip_zh": "x"})
+        self.assertEqual(ts.parse_feedback(text)["tip_en"], "Card, please.")
+
+
 class TalkTests(unittest.TestCase):
     def setUp(self):
         self.llm = fake_llm([HI, HI, BYE])

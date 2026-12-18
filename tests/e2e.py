@@ -1,0 +1,135 @@
+"""Headless browser check of the whole app, with a fake microphone.
+
+Needs: the app served at APP (default http://127.0.0.1:8080) and, for the AI part, the talk
+server at TALK (default http://127.0.0.1:8090). Run: .venv/bin/python tests/e2e.py [screenshot dir]
+"""
+import os
+import sys
+
+from playwright.sync_api import sync_playwright
+
+APP = os.environ.get("APP", "http://127.0.0.1:8080")
+TALK = os.environ.get("TALK", "http://127.0.0.1:8090")
+OUT = sys.argv[1] if len(sys.argv) > 1 else "."
+
+# Fake speech: recognition "hears" whatever the test queued in window.__answers;
+# synthesis finishes instantly (headless browsers have no voices).
+FAKE_SPEECH = """
+window.__answers = [];
+class FakeRecognition {
+  start() {
+    setTimeout(() => {
+      this.onstart && this.onstart();
+      setTimeout(() => {
+        const text = window.__answers.shift() || "";
+        if (text) {
+          const result = [{ transcript: text }];
+          result.isFinal = true;
+          this.onresult({ resultIndex: 0, results: [result] });
+        }
+        this.onend();
+      }, 150);
+    }, 50);
+  }
+  stop() {}
+}
+window.SpeechRecognition = FakeRecognition;
+window.webkitSpeechRecognition = FakeRecognition;
+speechSynthesis.speak = (u) => setTimeout(() => u.onend && u.onend(), 30);
+speechSynthesis.cancel = () => {};
+"""
+NO_MIC = "delete window.SpeechRecognition; delete window.webkitSpeechRecognition;" + FAKE_SPEECH.split("window.SpeechRecognition = FakeRecognition;")[1]
+
+failures = []
+
+
+def check(ok, what):
+    print(("PASS " if ok else "FAIL ") + what)
+    if not ok:
+        failures.append(what)
+
+
+def say(page, text):
+    page.evaluate("t => window.__answers.push(t)", text)
+    page.click("#answer")
+
+
+with sync_playwright() as p:
+    browser = p.chromium.launch()
+
+    # 1. Unit tests page
+    page = browser.new_page()
+    page.goto(APP + "/tests.html")
+    page.wait_for_function("document.getElementById('summary').textContent.includes('passed') || document.getElementById('summary').textContent.includes('failed')")
+    summary = page.text_content("#summary")
+    check("failed" not in summary, "tests.html: " + summary)
+
+    # 2. Lesson 1 with the mic, then the AI conversation (phone size)
+    page = browser.new_page(viewport={"width": 390, "height": 844}, device_scale_factor=2)
+    page.add_init_script(FAKE_SPEECH)
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.goto(APP + "/?talk=" + TALK)
+    page.screenshot(path=f"{OUT}/1-home.png", full_page=True)
+    page.click(".lesson[data-i='1']")
+    page.click("#go")
+    answers = ["good thanks", "yes", "no I don't", "no", "okay", "card please", "okay", "yes", "thank you you too"]
+    for i, answer in enumerate(answers):
+        say(page, answer)
+        page.wait_for_selector("#feedback.good", timeout=5000)
+        if i == 5:
+            page.screenshot(path=f"{OUT}/2-drill-good.png", full_page=True)
+        page.click("#next")
+    check(page.text_content(".score").startswith("9"), "lesson 1 all 9 answered: " + page.text_content(".score"))
+    page.screenshot(path=f"{OUT}/3-done.png", full_page=True)
+    check(page.is_visible("#talk"), "done screen offers the AI conversation")
+
+    page.click("#talk")
+    page.wait_for_selector("#answer:not([disabled])", timeout=180000)
+    first = page.evaluate("() => document.querySelector('#log') && 1")
+    talk_answers = ["good thanks", "sorry?", "yes I did", "no I don't", "no thanks", "okay", "card please",
+                    "okay", "yes please", "thank you you too", "bye", "thank you", "bye", "bye"]
+    for n, answer in enumerate(talk_answers, 1):
+        say(page, answer)
+        page.wait_for_function("() => !document.querySelector('#answer').disabled || !document.querySelector('#finish').hidden", timeout=180000)
+        if n == 3:
+            page.click("#help")
+            page.screenshot(path=f"{OUT}/4-talk.png", full_page=True)
+        if page.is_visible("#finish"):
+            break
+    log = page.eval_on_selector_all("#log li", "items => items.reverse().map(li => (li.className === 'me' ? 'ME:  ' : 'AI:  ') + li.textContent)")
+    print("\n".join(log))
+    check(page.is_visible("#finish"), f"AI conversation reached goodbye in {n} turns")
+    page.screenshot(path=f"{OUT}/5-talk-end.png", full_page=True)
+    page.click("#finish")
+    page.wait_for_selector(".tip-card", timeout=180000)
+    print("FEEDBACK:", page.text_content(".tip-card"))
+    page.screenshot(path=f"{OUT}/6-feedback.png", full_page=True)
+    check(not errors, "no page errors: " + "; ".join(errors))
+
+    # 3. A browser without speech recognition: drills self-check, AI talk uses phrase buttons
+    page = browser.new_page(viewport={"width": 390, "height": 844})
+    page.add_init_script(NO_MIC)
+    page.goto(APP + "/?talk=" + TALK)
+    page.click(".lesson[data-i='1']")
+    page.click("#go")
+    page.click("#answer")
+    check(page.is_visible("#feedback.good"), "no-mic drill: self-check shows an answer")
+    for _ in range(9):
+        page.click("#next")
+    page.click("#talk")
+    page.wait_for_function("() => document.querySelector('#bubble') && !document.querySelector('.chip').disabled && document.querySelector('#status').textContent === ''", timeout=180000)
+    page.click(".chip >> nth=0")
+    page.wait_for_selector("#log li.me", timeout=180000)
+    check(page.text_content("#log li.me") == "Good, thanks!", "no-mic AI talk: tapping a phrase sends it")
+    page.screenshot(path=f"{OUT}/7-no-mic-talk.png", full_page=True)
+
+    # 4. Desktop size layout
+    page = browser.new_page(viewport={"width": 1280, "height": 800})
+    page.add_init_script(FAKE_SPEECH)
+    page.goto(APP + "/")
+    page.screenshot(path=f"{OUT}/8-desktop-home.png")
+    browser.close()
+
+print("\nALL PASSED" if not failures else f"\n{len(failures)} FAILED")
+sys.exit(1 if failures else 0)

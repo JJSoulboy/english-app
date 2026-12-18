@@ -72,7 +72,7 @@ Asking "Sorry?", "Again?" or "Slowly, please" counts as a good move: the goal is
 
 Answer only with JSON:
 {"good": "one short sentence in Chinese: what they did well",
- "tip_en": "one short, natural English sentence they could use next time in this conversation",
+ "tip_en": "ONLY the English sentence itself, short and natural, that they could say next time (e.g. \"I don't have one.\"), no quotes, no \"You can say\"",
  "tip_zh": "one short sentence in Chinese: in what moment of the conversation to say it, and what it means there (not a word-by-word translation)"}
 Only use what the learner actually said in the conversation; don't invent mistakes."""
 
@@ -98,7 +98,12 @@ def parse_feedback(text):
         data = json.loads(match.group(0)) if match else {}
     except json.JSONDecodeError:
         data = {}
-    return {key: str(data.get(key) or "").strip()[:300] for key in ("good", "tip_en", "tip_zh")}
+    result = {key: str(data.get(key) or "").strip()[:300] for key in ("good", "tip_en", "tip_zh")}
+    # The sentence is read aloud, so drop a wrapper like: You can say 'I don't have one.'
+    quoted = re.search(r"""say[:,]?\s*['"‘“](.+?)['"’”]\s*\.?$""", result["tip_en"], re.I)
+    if quoted:
+        result["tip_en"] = quoted.group(1).strip()
+    return result
 
 
 def call_llm(messages, max_tokens):

@@ -3,6 +3,7 @@
 //   teach:   phrases listed on the lesson's intro screen
 //   drills:  what the other person says; pick: how many random ones per session (0 = all, in order)
 //   slowFirst: offer a slow round before real speed
+//   talk / talkRole: optional AI conversation at the end (scene name on the talk server, who the AI plays)
 import { KIT } from "./kit.js";
 import { LESSON0 } from "./lesson0.js";
 import { LESSON1_PHRASES, LESSON1_TURNS } from "./lesson1.js";
@@ -34,5 +35,7 @@ export const LESSONS = [
     drills: LESSON1_TURNS,
     pick: 0,
     slowFirst: true,
+    talk: "checkout",      // scene name on the talk server: the AI conversation after the lesson
+    talkRole: "收银员",
   },
 ];
