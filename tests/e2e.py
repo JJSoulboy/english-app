@@ -40,6 +40,9 @@ speechSynthesis.cancel = () => {};
 """
 NO_MIC = "delete window.SpeechRecognition; delete window.webkitSpeechRecognition;" + FAKE_SPEECH.split("window.SpeechRecognition = FakeRecognition;")[1]
 
+# No voice at all: no recognition and no recording.
+NO_VOICE = "delete window.MediaRecorder;" + NO_MIC
+
 failures = []
 
 
@@ -122,9 +125,9 @@ with sync_playwright() as p:
     page.screenshot(path=f"{OUT}/6-feedback.png", full_page=True)
     check(not errors, "no page errors: " + "; ".join(errors))
 
-    # 3. A browser without speech recognition: drills self-check, AI talk uses phrase buttons
+    # 3. A browser that can neither recognise nor record: drills self-check, AI talk uses phrase buttons
     page = browser.new_page(viewport={"width": 390, "height": 844})
-    page.add_init_script(NO_MIC)
+    page.add_init_script(NO_VOICE)
     page.goto(APP + ("/?talk=" + TALK if TALK else "/"))
     page.click(".lesson[data-i='1']")
     page.click("#go")
@@ -147,7 +150,30 @@ with sync_playwright() as p:
     check(page.locator(".checks li").count() == 3, "mic test shows its 3 first checks")
     page.screenshot(path=f"{OUT}/9-miccheck.png", full_page=True)
 
-    # 5. Desktop size layout
+    # 5. Recording + server speech-to-text (Whisper), as on iPhone/iPad: no browser recognition,
+    #    a fake microphone that plays an accented recording of "Good, thanks!".
+    wav = os.path.join(os.path.dirname(os.path.abspath(__file__)), "good_zh.wav")
+    mic_browser = p.chromium.launch(args=[
+        "--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream",
+        f"--use-file-for-fake-audio-capture={wav}%noloop",
+        "--autoplay-policy=no-user-gesture-required",
+    ])
+    page = mic_browser.new_page(viewport={"width": 390, "height": 844})
+    page.add_init_script(NO_MIC)
+    page.goto(APP + ("/?talk=" + TALK if TALK else "/"))
+    page.wait_for_timeout(500)  # let the app find the talk server
+    page.click(".lesson[data-i='1']")
+    page.click("#go")
+    page.wait_for_function("document.getElementById('now').textContent.includes('轮到你')", timeout=10000)
+    check(page.text_content("#answer-label") == "按一下，回答", "server mode: mic button offered without browser recognition")
+    page.click("#answer")
+    page.wait_for_selector("#feedback .heard", timeout=30000)
+    heard = page.text_content("#feedback .heard")
+    check("good" in heard.lower() and page.is_visible("#feedback.good"), "server mode: recorded answer understood: " + heard)
+    page.screenshot(path=f"{OUT}/10-server-hearing.png", full_page=True)
+    mic_browser.close()
+
+    # 6. Desktop size layout
     page = browser.new_page(viewport={"width": 1280, "height": 800})
     page.add_init_script(FAKE_SPEECH)
     page.goto(APP + "/")

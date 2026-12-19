@@ -111,6 +111,8 @@ export function listenErrorMessage(error) {
       return "语音识别被关掉了。" + MIC_HELP[deviceKind()];
     case "network":
       return "需要网络才能听。请检查 Wi-Fi 或流量。";
+    case "server-hearing":
+      return "现在听不懂你的录音（连不上服务器）。请再试一次，或者稍后再练。";
     case "audio-capture":
       return "找不到麦克风。请检查耳机或麦克风有没有接好。";
     default:

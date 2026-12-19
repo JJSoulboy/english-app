@@ -1,6 +1,7 @@
 // The app's screens: home -> lesson intro -> one drill at a time -> done -> (optional) AI conversation.
 // Every screen says what is happening and what to do now (the step guide from ui.js).
-import { speak, listen, listenErrorMessage, canListen, unlockSpeech } from "./speech.js";
+import { speak, listenErrorMessage, unlockSpeech } from "./speech.js";
+import { voiceMode, hearAnswer } from "./hear.js";
 import { talkApi, findTalkServer, startTalk, sayToTalk, talkFeedback, talkErrorMessage } from "./talk.js";
 import { KIT } from "./kit.js";
 import { LESSONS } from "./lessons.js";
@@ -26,10 +27,11 @@ let speed = REAL_SPEED;
 let index = 0;        // which drill we're on
 const answeredDrills = new Set(); // drills where the learner spoke up (a Set, so going back never counts one twice)
 
-// Speech recognition works in most browsers, but not all (e.g. Firefox). Without it the
-// lesson still works: the learner answers out loud, then checks against a suggested answer.
-const micWorks = canListen();
-const browserWarning = micWorks
+// Can the app hear answers here (browser recognition, or recording + server)? Asked at each
+// screen, because the talk server is found in the background after the app starts.
+// Without either, the lesson still works: answer out loud, then compare with a suggested answer.
+const micWorks = () => voiceMode() !== "none";
+const browserWarning = () => micWorks()
   ? ""
   : `<p class="note">这个浏览器听不到你说话，但一样可以练：大声说出来，然后自己对答案。</p>`;
 
@@ -54,6 +56,9 @@ function wirePhraseButtons(list) {
     button.addEventListener("click", () => speak(byId[button.dataset.id].en, REAL_SPEED));
   });
 }
+
+// The phrases the learner might say in this lesson: helps the server's speech-to-text with an accent.
+const hintFor = () => phrases.map((phrase) => phrase.en).join(" ");
 
 // When the mic fails: the reason, plus a way forward (test the mic, or answer without it).
 function micTrouble(error, box, answerWithoutMic) {
@@ -113,7 +118,7 @@ function homeScreen() {
           </li>`;
         }).join("")}
       </ul>
-      ${browserWarning}
+      ${browserWarning()}
       <button id="miccheck" class="secondary">话筒不能用？点这里测试</button>
     </section>
   `);
@@ -148,7 +153,7 @@ function introScreen(chosen) {
       <h2>${chosen.number === 0 ? "先学会这几句话" : "这一课要说的话"}</h2>
       <p class="sub">点一下，听发音。</p>
       ${phraseButtons(chosen.teach)}
-      ${browserWarning}
+      ${browserWarning()}
       ${chosen.slowFirst
         ? `<button id="go-gentle" class="primary">开始（慢速，第一次推荐）</button>
            <button id="go" class="secondary">开始（真实速度）</button>`
@@ -200,7 +205,7 @@ function drillScreen() {
     </section>
     <section class="answer">
       ${stepsHTML(["听", "说", "下一句"])}
-      <button id="answer" class="mic">${ICON.mic}<span id="answer-label">${micWorks ? "按一下，回答" : "我说完了"}</span></button>
+      <button id="answer" class="mic">${ICON.mic}<span id="answer-label">${micWorks() ? "按一下，回答" : "我说完了"}</span></button>
       <div id="feedback" class="feedback" aria-live="polite"></div>
       <div class="nav">
         <button id="prev" class="secondary">← 上一句</button>
@@ -217,7 +222,7 @@ function drillScreen() {
   const textBox = document.getElementById("text");
   const stillHere = () => currentScreen() === myScreen;
 
-  const yourTurn = micWorks
+  const yourTurn = micWorks()
     ? "轮到你了：按红色话筒，用英语回答。听不懂就按「看文字」，或者说 Sorry?"
     : "轮到你了：大声用英语回答，说完按「我说完了」。听不懂就按「看文字」。";
 
@@ -270,7 +275,7 @@ function drillScreen() {
   on("prev", previousDrill);
 
   answerButton.addEventListener("click", async () => {
-    if (!micWorks) {
+    if (!micWorks()) {
       selfCheck();
       return;
     }
@@ -280,10 +285,15 @@ function drillScreen() {
     feedback.replaceChildren();
     let guesses;
     try {
-      guesses = await listen({
+      guesses = await hearAnswer({
+        hint: hintFor(),
         onStart: () => {
           micState("listening", "请说！");
           setStep(2, "现在请说英语！说完停一下就好。");
+        },
+        onThinking: () => {
+          micState("waiting", "听懂中…");
+          setStep(2, "收到了，正在听懂你说的话……");
         },
       });
     } catch (error) {
@@ -409,7 +419,7 @@ function talkScreen() {
     </section>
     <section class="answer">
       ${stepsHTML(["听", "说", "等回复"])}
-      ${micWorks
+      ${micWorks()
         ? `<button id="answer" class="mic waiting" disabled>${ICON.mic}<span id="answer-label">等一下…</span></button>`
         : `<div class="chips" id="chips"></div>`}
       <div id="status" class="feedback" aria-live="polite"></div>
@@ -425,7 +435,7 @@ function talkScreen() {
   const finish = document.getElementById("finish");
   const textBox = document.getElementById("text");
   const stillHere = () => currentScreen() === myScreen;
-  const yourTurn = micWorks
+  const yourTurn = micWorks()
     ? "轮到你了：按红色话筒，用英语回答。听不懂就按「看文字」，或者说 Sorry?"
     : "轮到你了：点一句英语来回答。听不懂就按「看文字」。";
 
@@ -504,10 +514,15 @@ function talkScreen() {
     status.replaceChildren();
     let guesses;
     try {
-      guesses = await listen({
+      guesses = await hearAnswer({
+        hint: hintFor(),
         onStart: () => {
           micState("listening", "请说！");
           setStep(2, "现在请说英语！说完停一下就好。");
+        },
+        onThinking: () => {
+          micState("waiting", "听懂中…");
+          setStep(2, "收到了，正在听懂你说的话……");
         },
       });
     } catch (error) {

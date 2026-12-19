@@ -65,6 +65,36 @@ class StaticTests(unittest.TestCase):
         self.assertIsNone(ts.static_path("/index.html"))
 
 
+class HearTests(unittest.TestCase):
+    def setUp(self):
+        self.calls = []
+        self.talks = ts.Talks(llm=fake_llm([HI]), transcriber=lambda audio, hint: self.calls.append(hint) or "no thank you")
+
+    def test_audio_becomes_text(self):
+        self.assertEqual(self.talks.hear(b"fake audio", "No, thank you."), {"text": "no thank you"})
+
+    def test_empty_audio_refused(self):
+        with self.assertRaises(ts.TalkError):
+            self.talks.hear(b"")
+
+    def test_too_much_audio_refused_before_whisper(self):
+        with self.assertRaises(ts.TalkError) as caught:
+            self.talks.hear(b"x" * (ts.Config.max_audio_bytes + 1))
+        self.assertEqual(caught.exception.status, 413)
+        self.assertEqual(self.calls, [])
+
+    def test_hint_is_capped(self):
+        self.talks.hear(b"a", "x" * 1000)
+        self.assertEqual(len(self.calls[0]), ts.Config.max_hint_chars)
+
+    def test_daily_limit(self):
+        for _ in range(ts.Config.max_hears_per_day):
+            self.talks.hear(b"a")
+        with self.assertRaises(ts.TalkError) as caught:
+            self.talks.hear(b"a")
+        self.assertEqual(caught.exception.status, 429)
+
+
 class TalkTests(unittest.TestCase):
     def setUp(self):
         self.llm = fake_llm([HI, HI, BYE])

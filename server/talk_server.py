@@ -7,9 +7,14 @@ This program is the only thing the page talks to, and it only lets the model pla
   - inputs, replies, turns and conversations per day are all capped.
 Nothing the learner says is logged or kept: conversations are in memory and expire after an hour.
 
-Standard library only. Settings come from environment variables (see Config).
+It also turns recorded answers into text (/talk/hear) with Whisper, for browsers whose own speech
+recognition doesn't work (e.g. Safari on iPhone/iPad). Audio stays in memory and is dropped right after.
+
+Standard library only, except Whisper (faster-whisper, see requirements.txt), which is loaded only
+when /talk/hear is used. Settings come from environment variables (see Config).
 """
 
+import io
 import json
 import mimetypes
 import os
@@ -17,6 +22,7 @@ import re
 import secrets
 import threading
 import time
+import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -33,6 +39,10 @@ class Config:
     max_learner_turns = 14       # then the other person wraps up
     max_reply_tokens = 120       # one short sentence + its translation
     max_conversations_per_day = 60
+    whisper_model = os.environ.get("WHISPER_MODEL", "base.en")  # ~1 s per answer on 2 CPU cores
+    max_audio_bytes = 2_000_000   # one short spoken answer is ~50-200 KB
+    max_hint_chars = 400
+    max_hears_per_day = 1500
     conversation_ttl_s = 3600
     # Optional: also serve the app itself from this folder, so app and AI share one address
     # (behind a login, the login cookie then works in every browser). Empty = API only.
@@ -148,6 +158,29 @@ def call_llm(messages, max_tokens):
     return data["choices"][0]["message"]["content"]
 
 
+_whisper = None
+_whisper_lock = threading.Lock()
+
+
+def transcribe(audio, hint=""):
+    """Recorded answer (webm/mp4/...) -> text. One at a time: the server has only 2 CPU cores."""
+    global _whisper
+    with _whisper_lock:
+        if _whisper is None:
+            from faster_whisper import WhisperModel  # only needed here
+            _whisper = WhisperModel(Config.whisper_model, device="cpu", compute_type="int8")
+        segments, _ = _whisper.transcribe(
+            io.BytesIO(audio),
+            language="en",
+            beam_size=5,
+            vad_filter=True,                  # skip silence: Whisper tends to invent "Thank you." on silence
+            initial_prompt=hint or None,      # the lesson's phrases: helps with a beginner's accent
+            condition_on_previous_text=False,
+            without_timestamps=True,
+        )
+        return " ".join(s.text.strip() for s in segments if s.no_speech_prob < 0.6).strip()
+
+
 class TalkError(Exception):
     def __init__(self, status, message):
         super().__init__(message)
@@ -157,13 +190,20 @@ class TalkError(Exception):
 class Talks:
     """All conversations in memory. llm is a parameter so tests can use a fake model."""
 
-    def __init__(self, llm=call_llm, clock=time.time):
+    def __init__(self, llm=call_llm, clock=time.time, transcriber=transcribe):
         self.llm = llm
         self.clock = clock
+        self.transcriber = transcriber
         self.conversations = {}
         self.day = None
         self.started_today = 0
+        self.heard_today = 0
         self.lock = threading.Lock()
+
+    def _new_day_check(self):
+        today = time.strftime("%Y-%m-%d", time.localtime(self.clock()))
+        if today != self.day:
+            self.day, self.started_today, self.heard_today = today, 0, 0
 
     def _forget_old(self):
         now = self.clock()
@@ -181,9 +221,7 @@ class Talks:
             raise TalkError(400, "unknown scene")
         with self.lock:
             self._forget_old()
-            today = time.strftime("%Y-%m-%d", time.localtime(self.clock()))
-            if today != self.day:
-                self.day, self.started_today = today, 0
+            self._new_day_check()
             if self.started_today >= Config.max_conversations_per_day:
                 raise TalkError(429, "daily limit reached")
             self.started_today += 1
@@ -223,6 +261,18 @@ class Talks:
             conversation["messages"].append({"role": "assistant", "content": json.dumps(reply, ensure_ascii=False)})
             conversation["done"] = reply["end"]
         return reply
+
+    def hear(self, audio, hint=""):
+        if not audio:
+            raise TalkError(400, "no audio")
+        if len(audio) > Config.max_audio_bytes:
+            raise TalkError(413, "audio too long")
+        with self.lock:
+            self._new_day_check()
+            if self.heard_today >= Config.max_hears_per_day:
+                raise TalkError(429, "daily limit reached")
+            self.heard_today += 1
+        return {"text": self.transcriber(audio, str(hint)[: Config.max_hint_chars])}
 
     def transcript(self, cid):
         lines = []
@@ -297,6 +347,13 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         try:
             length = int(self.headers.get("Content-Length") or 0)
+            url = urllib.parse.urlsplit(self.path)
+            if url.path == "/talk/hear":  # body is the recorded audio itself
+                if length > Config.max_audio_bytes:
+                    raise TalkError(413, "audio too long")
+                hint = urllib.parse.parse_qs(url.query).get("hint", [""])[0]
+                self._send(200, TALKS.hear(self.rfile.read(length), hint))
+                return
             if length > 2048:
                 raise TalkError(413, "request too large")
             data = json.loads(self.rfile.read(length) or b"{}")
@@ -321,6 +378,15 @@ class Handler(BaseHTTPRequestHandler):
         print("%s %s" % (self.log_date_time_string(), fmt % args), flush=True)
 
 
+def warm_up_whisper():
+    """Load Whisper in the background at start, so the first answer isn't slow. Skipped if not installed."""
+    try:
+        transcribe(b"")
+    except Exception:
+        pass
+
+
 if __name__ == "__main__":
     print(f"talk server on http://{Config.host}:{Config.port} -> {Config.llm_url}", flush=True)
+    threading.Thread(target=warm_up_whisper, daemon=True).start()
     ThreadingHTTPServer((Config.host, Config.port), Handler).serve_forever()

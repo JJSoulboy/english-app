@@ -45,6 +45,25 @@ async function post(path, data, timeoutMs = 120000) {
   }
 }
 
+// Recorded answer -> text, on the talk server (Whisper). hint: phrases the learner may say.
+export async function transcribe(audio, hint) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 60000);
+  try {
+    const response = await fetch(talkApi() + "/talk/hear?hint=" + encodeURIComponent(hint.slice(0, 400)), {
+      method: "POST",
+      headers: { "Content-Type": audio.type || "application/octet-stream" },
+      body: audio,
+      signal: controller.signal,
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error || "HTTP " + response.status);
+    return result.text || "";
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export const startTalk = (scene) => post("/talk/start", { scene });
 export const sayToTalk = (id, said) => post("/talk/say", { id, said });
 export const talkFeedback = (id) => post("/talk/feedback", { id });

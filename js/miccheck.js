@@ -1,6 +1,7 @@
 // Mic test: checks, one at a time, everything speech answers need on this device, and shows
 // exact results (with error codes) so a screenshot is enough to know what's wrong.
-import { listen, canListen, deviceKind, inAppBrowser, listenErrorMessage } from "./speech.js";
+import { deviceKind, inAppBrowser, listenErrorMessage } from "./speech.js";
+import { voiceMode, hearAnswer } from "./hear.js";
 import { show, on, line, ICON } from "./ui.js";
 
 function row(ok, title, detail) {
@@ -33,7 +34,8 @@ export function micCheckScreen(goBack) {
   checks.append(
     row(window.isSecureContext, "安全连接（https）", window.isSecureContext ? "" : "网址必须是 https 开头。"),
     row(!inAppBrowser(), "在浏览器里打开", inAppBrowser() ? "现在是在微信等 App 里面打开的。请点右上角「…」→ 在 Safari / 浏览器中打开。" : ""),
-    row(canListen(), "浏览器支持听写", canListen() ? "" : "这个浏览器不能听写。请用 Safari（苹果）或 Chrome。"),
+    row(voiceMode() !== "none", "可以听你说话",
+      { browser: "用浏览器自带的听写。", server: "用家里的服务器听写（录音听懂后马上删除）。", none: "这个浏览器不能听写，也连不上服务器。请用 Safari（苹果）或 Chrome。" }[voiceMode()]),
   );
   document.getElementById("device").textContent = "设备：" + kind + " · " + navigator.userAgent;
 
@@ -77,10 +79,11 @@ export function micCheckScreen(goBack) {
 
   // 2. Does speech recognition (what the lessons use) work?
   on("test-listen", async () => {
+    const modeBefore = voiceMode();
     const result = row(null, "听写：请说「Hello, how are you?」");
     checks.append(result);
     try {
-      const heard = await listen({ maxMs: 7000 });
+      const heard = await hearAnswer({ hint: "Hello, how are you?" });
       result.replaceWith(
         heard.length
           ? row(true, "听写：可以用", "听到：" + heard[0])
@@ -88,6 +91,10 @@ export function micCheckScreen(goBack) {
       );
     } catch (error) {
       result.replaceWith(row(false, "听写：不能用（" + error.message + "）", listenErrorMessage(error)));
+    }
+    // A failure above may have switched this device to the server: show which way is used now.
+    if (modeBefore !== "server" && voiceMode() === "server") {
+      checks.append(row(true, "以后用家里的服务器听写", "浏览器自带的听写不能用，已经自动换成服务器。"));
     }
   });
 }
