@@ -43,7 +43,8 @@ class Config:
     # Optional faster speech-to-text on another machine (GPU), same API as /talk/hear: POST audio,
     # ?hint=..., answers {"text": ...}. If it's off or slow, the local model is used instead.
     whisper_url = os.environ.get("WHISPER_URL", "")
-    whisper_url_timeout_s = 6
+    whisper_url_timeout_s = 3
+    whisper_url_retry_s = 60  # after a failure, use the local model for this long before trying again
     max_audio_bytes = 2_000_000   # one short spoken answer is ~50-200 KB
     max_hint_chars = 400
     max_hears_per_day = 1500
@@ -198,13 +199,23 @@ def remote_transcribe(audio, hint):
         return str(json.loads(response.read().decode("utf-8")).get("text", "")).strip()
 
 
-def transcribe(audio, hint=""):
-    """Recorded answer -> text: on the GPU machine if configured and up, else here."""
-    if Config.whisper_url and audio:
+_remote_failed_at = None  # when the GPU machine last failed; skip it for a while after that
+
+
+def transcribe(audio, hint="", clock=time.time):
+    """Recorded answer -> text: on the GPU machine if configured and up, else here.
+    In its Gaming mode the GPU machine doesn't refuse, it just doesn't answer; so after one failure
+    it is skipped for a minute instead of making every answer wait for a timeout."""
+    global _remote_failed_at
+    resting = _remote_failed_at is not None and clock() - _remote_failed_at < Config.whisper_url_retry_s
+    if Config.whisper_url and audio and not resting:
         try:
-            return remote_transcribe(audio, hint)
-        except Exception as error:  # PC off, asleep, busy: fall back, don't fail the learner
-            print("remote whisper failed, using local:", type(error).__name__, flush=True)
+            text = remote_transcribe(audio, hint)
+            _remote_failed_at = None
+            return text
+        except Exception as error:  # PC off, asleep, gaming: fall back, don't fail the learner
+            _remote_failed_at = clock()
+            print("remote whisper failed, using local for a minute:", type(error).__name__, flush=True)
     return local_transcribe(audio, hint)
 
 
@@ -225,6 +236,33 @@ def local_transcribe(audio, hint=""):
             without_timestamps=True,
         )
         return " ".join(s.text.strip() for s in segments if s.no_speech_prob < 0.6).strip()
+
+
+def llm_reachable():
+    """Is the model server up? (It's off when its PC is in Gaming mode, asleep or off.)"""
+    try:
+        with urllib.request.urlopen(Config.llm_url.rstrip("/") + "/models", timeout=2) as response:
+            return response.status == 200
+    except Exception:
+        return False
+
+
+class AiStatus:
+    """Remembers the last check for a few seconds, so many page loads don't each ask the PC."""
+
+    def __init__(self, check=llm_reachable, clock=time.time, ttl_s=15):
+        self.check, self.clock, self.ttl_s = check, clock, ttl_s
+        self.checked_at, self.up = None, False
+        self.lock = threading.Lock()
+
+    def available(self):
+        with self.lock:
+            if self.checked_at is None or self.clock() - self.checked_at > self.ttl_s:
+                self.up, self.checked_at = self.check(), self.clock()
+            return self.up
+
+
+AI_STATUS = AiStatus()
 
 
 class TalkError(Exception):
@@ -386,6 +424,9 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/talk/health":
             self._send(200, {"ok": True, "scenes": list(SCENES)})
+            return
+        if self.path == "/talk/status":  # can an AI conversation start right now?
+            self._send(200, {"ai": AI_STATUS.available()})
             return
         full = static_path(self.path)
         if not full:

@@ -2,7 +2,9 @@
 // Every screen says what is happening and what to do now (the step guide from ui.js).
 import { speak, listenErrorMessage, unlockSpeech } from "./speech.js";
 import { voiceMode, hearAnswer } from "./hear.js";
-import { talkApi, findTalkServer, startTalk, sayToTalk, sayAudioToTalk, talkFeedback, talkErrorMessage } from "./talk.js";
+import {
+  talkApi, findTalkServer, startTalk, sayToTalk, sayAudioToTalk, talkFeedback, talkErrorMessage, aiAvailable, AI_RESTING,
+} from "./talk.js";
 import { recordAnswer } from "./record.js";
 import { KIT } from "./kit.js";
 import { LESSONS } from "./lessons.js";
@@ -402,7 +404,8 @@ function doneScreen() {
         ? `<div class="talk-offer">
              <p class="big">最后一关：真实对话</p>
              <p>AI 扮演${lesson.talkRole}，每次说的都不一样，就像真的一样。你听他说，然后用英语回答。</p>
-             <button id="talk" class="primary">开始对话</button>
+             <p id="ai-status" class="ai-status">正在看 AI 在不在……</p>
+             <button id="talk" class="primary" disabled>开始对话</button>
            </div>`
         : ""}
       ${gentle
@@ -412,10 +415,29 @@ function doneScreen() {
       <button id="home" class="secondary">回到首页</button>
     </section>
   `);
-  if (canTalk) on("talk", talkScreen);
+  if (canTalk) {
+    // One button: opens the conversation when the AI is up, otherwise checks again.
+    on("talk", (event) => (event.currentTarget.dataset.ready === "yes" ? talkScreen() : checkAi()));
+    checkAi();
+  }
   on("again", () => startLesson(lesson, speed));
   if (gentle) on("faster", () => startLesson(lesson, REAL_SPEED));
   on("home", homeScreen);
+}
+
+// Before offering the AI conversation, check the AI is actually up (its PC may be gaming or off).
+async function checkAi() {
+  const myScreen = currentScreen();
+  const button = document.getElementById("talk");
+  const status = document.getElementById("ai-status");
+  button.disabled = true;
+  status.textContent = "正在看 AI 在不在……";
+  const up = await aiAvailable();
+  if (currentScreen() !== myScreen) return;
+  button.dataset.ready = up ? "yes" : "no";
+  status.textContent = up ? "AI 准备好了！" : AI_RESTING;
+  button.textContent = up ? "开始对话" : "再看一下 AI 在不在";
+  button.disabled = false;
 }
 
 // ---------- AI conversation ----------

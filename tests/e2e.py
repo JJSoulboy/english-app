@@ -50,6 +50,12 @@ NO_VOICE = "delete window.MediaRecorder;" + NO_MIC
 
 failures = []
 
+# Is the AI (model PC) up right now? It's off in its Gaming mode; then real-AI checks are skipped.
+import json, urllib.request
+with urllib.request.urlopen((TALK or APP) + "/talk/status", timeout=10) as r:
+    AI_UP = json.load(r)["ai"]
+print("AI computer:", "up" if AI_UP else "resting (real-AI checks skipped)")
+
 
 def check(ok, what):
     print(("PASS " if ok else "FAIL ") + what)
@@ -99,6 +105,9 @@ with sync_playwright() as p:
     check(page.text_content(".score").startswith("9"), "lesson 1 all 9 answered: " + page.text_content(".score"))
     page.screenshot(path=f"{OUT}/3-done.png", full_page=True)
     check(page.is_visible("#talk"), "done screen offers the AI conversation")
+    page.wait_for_function("document.getElementById('talk').dataset.ready", timeout=10000)
+    status = page.text_content("#ai-status")
+    check(status == "AI 准备好了！" if AI_UP else "休息" in status, "done screen: AI status matches reality: " + status)
     page.click("#home")
     check(page.text_content(".lesson[data-i='1'] .status").startswith("练过 1 次"), "home remembers the finished lesson")
     page.screenshot(path=f"{OUT}/1c-home-after.png", full_page=True)
@@ -107,27 +116,31 @@ with sync_playwright() as p:
     for _ in range(9):
         page.click("#next")
 
-    page.click("#talk")
-    page.wait_for_selector("#answer:not([disabled])", timeout=180000)
-    first = page.evaluate("() => document.querySelector('#log') && 1")
-    talk_answers = ["good thanks", "sorry?", "yes I did", "no I don't", "no thanks", "okay", "card please",
-                    "okay", "yes please", "thank you you too", "bye", "thank you", "bye", "bye"]
-    for n, answer in enumerate(talk_answers, 1):
-        say(page, answer)
-        page.wait_for_function("() => !document.querySelector('#answer').disabled || !document.querySelector('#finish').hidden", timeout=180000)
-        if n == 3:
-            page.click("#help")
-            page.screenshot(path=f"{OUT}/4-talk.png", full_page=True)
-        if page.is_visible("#finish"):
-            break
-    log = page.eval_on_selector_all("#log li", "items => items.reverse().map(li => (li.className === 'me' ? 'ME:  ' : 'AI:  ') + li.textContent)")
-    print("\n".join(log))
-    check(page.is_visible("#finish"), f"AI conversation reached goodbye in {n} turns")
-    page.screenshot(path=f"{OUT}/5-talk-end.png", full_page=True)
-    page.click("#finish")
-    page.wait_for_selector(".tip-card", timeout=180000)
-    print("FEEDBACK:", page.text_content(".tip-card"))
-    page.screenshot(path=f"{OUT}/6-feedback.png", full_page=True)
+    if AI_UP:
+        page.click("#talk")
+        page.wait_for_selector("#answer:not([disabled])", timeout=180000)
+        first = page.evaluate("() => document.querySelector('#log') && 1")
+        talk_answers = ["good thanks", "sorry?", "yes I did", "no I don't", "no thanks", "okay", "card please",
+                        "okay", "yes please", "thank you you too", "bye", "thank you", "bye", "bye"]
+        for n, answer in enumerate(talk_answers, 1):
+            say(page, answer)
+            page.wait_for_function("() => !document.querySelector('#answer').disabled || !document.querySelector('#finish').hidden", timeout=180000)
+            if n == 3:
+                page.click("#help")
+                page.screenshot(path=f"{OUT}/4-talk.png", full_page=True)
+            if page.is_visible("#finish"):
+                break
+        log = page.eval_on_selector_all("#log li", "items => items.reverse().map(li => (li.className === 'me' ? 'ME:  ' : 'AI:  ') + li.textContent)")
+        print("\n".join(log))
+        check(page.is_visible("#finish"), f"AI conversation reached goodbye in {n} turns")
+        page.screenshot(path=f"{OUT}/5-talk-end.png", full_page=True)
+        page.click("#finish")
+        page.wait_for_selector(".tip-card", timeout=180000)
+        print("FEEDBACK:", page.text_content(".tip-card"))
+        page.screenshot(path=f"{OUT}/6-feedback.png", full_page=True)
+    else:
+        print("SKIP AI conversation (AI resting)")
+
     check(not errors, "no page errors: " + "; ".join(errors))
 
     # 3. A browser that can neither recognise nor record: drills self-check, AI talk uses phrase buttons
@@ -140,12 +153,33 @@ with sync_playwright() as p:
     check(page.is_visible("#feedback.good"), "no-mic drill: self-check shows an answer")
     for _ in range(9):
         page.click("#next")
-    page.click("#talk")
-    page.wait_for_function("document.getElementById('now').textContent.includes('轮到你')", timeout=180000)
-    page.click(".chip >> nth=0")
-    page.wait_for_selector("#log li.me", timeout=180000)
-    check(page.text_content("#log li.me") == "Good, thanks!", "no-mic AI talk: tapping a phrase sends it")
-    page.screenshot(path=f"{OUT}/7-no-mic-talk.png", full_page=True)
+    if AI_UP:
+        page.click("#talk")
+        page.wait_for_function("document.getElementById('now').textContent.includes('轮到你')", timeout=180000)
+        page.click(".chip >> nth=0")
+        page.wait_for_selector("#log li.me", timeout=180000)
+        check(page.text_content("#log li.me") == "Good, thanks!", "no-mic AI talk: tapping a phrase sends it")
+        page.screenshot(path=f"{OUT}/7-no-mic-talk.png", full_page=True)
+    else:
+        print("SKIP no-mic AI talk (AI resting)")
+
+    # 3b. AI computer off (Gaming mode): explained, no conversation starts, "check again" works
+    page = browser.new_page(viewport={"width": 390, "height": 844})
+    page.add_init_script(FAKE_SPEECH)
+    page.route("**/talk/status", lambda route: route.fulfill(status=200, content_type="application/json", body='{"ai": false}'))
+    page.goto(APP + ("/?talk=" + TALK if TALK else "/"))
+    page.wait_for_timeout(500)
+    page.click(".lesson[data-i='1']")
+    page.click("#go")
+    for _ in range(9):
+        page.click("#next")
+    page.wait_for_function("document.getElementById('talk').dataset.ready === 'no'", timeout=10000)
+    check("休息" in page.text_content("#ai-status"), "AI off: explained on the done screen")
+    page.screenshot(path=f"{OUT}/13-ai-resting.png", full_page=True)
+    page.unroute("**/talk/status")
+    page.click("#talk")  # check again: now the real server answers
+    page.wait_for_function("document.getElementById('talk').dataset.ready === '" + ("yes" if AI_UP else "no") + "'", timeout=10000)
+    check(page.query_selector("#stranger") is None, "AI off: 'check again' didn't open a conversation by itself")
 
     # 4. Mic test screen opens and runs its first checks
     page = browser.new_page(viewport={"width": 390, "height": 844})
@@ -202,25 +236,29 @@ with sync_playwright() as p:
           "stranger check: right answer still counts, unclear words shown: " + clarity)
     page.screenshot(path=f"{OUT}/12-unclear.png", full_page=True)
 
-    # ...and in the AI conversation: one trip (record -> text -> reply), timed.
-    page = mic_browser.new_page(viewport={"width": 390, "height": 844})
-    page.add_init_script(NO_MIC)
-    page.goto(APP + ("/?talk=" + TALK if TALK else "/"))
-    page.wait_for_timeout(500)
-    page.click(".lesson[data-i='1']")
-    page.click("#go")
-    for _ in range(9):
-        page.click("#next")
-    page.click("#talk")
-    page.wait_for_function("document.getElementById('now').textContent.includes('轮到你')", timeout=180000)
-    started = page.evaluate("performance.now()")
-    page.click("#answer")
-    page.wait_for_selector("#log li.me", timeout=60000)
-    page.wait_for_function("document.getElementById('now').textContent.includes('轮到你')", timeout=60000)
-    seconds = (page.evaluate("performance.now()") - started) / 1000
-    me = page.text_content("#log li.me")
-    check("good" in me.lower(), f"server mode AI talk: recorded answer '{me}' got a reply, {seconds:.1f}s from tap (incl. ~1.5s of audio + 0.9s pause)")
-    page.screenshot(path=f"{OUT}/11-server-talk.png", full_page=True)
+    if AI_UP:
+        # ...and in the AI conversation: one trip (record -> text -> reply), timed.
+        page = mic_browser.new_page(viewport={"width": 390, "height": 844})
+        page.add_init_script(NO_MIC)
+        page.goto(APP + ("/?talk=" + TALK if TALK else "/"))
+        page.wait_for_timeout(500)
+        page.click(".lesson[data-i='1']")
+        page.click("#go")
+        for _ in range(9):
+            page.click("#next")
+        page.click("#talk")
+        page.wait_for_function("document.getElementById('now').textContent.includes('轮到你')", timeout=180000)
+        started = page.evaluate("performance.now()")
+        page.click("#answer")
+        page.wait_for_selector("#log li.me", timeout=60000)
+        page.wait_for_function("document.getElementById('now').textContent.includes('轮到你')", timeout=60000)
+        seconds = (page.evaluate("performance.now()") - started) / 1000
+        me = page.text_content("#log li.me")
+        check("good" in me.lower(), f"server mode AI talk: recorded answer '{me}' got a reply, {seconds:.1f}s from tap (incl. ~1.5s of audio + 0.9s pause)")
+        page.screenshot(path=f"{OUT}/11-server-talk.png", full_page=True)
+    else:
+        print("SKIP server-mode AI talk (AI resting)")
+
     mic_browser.close()
 
     # 6. Desktop size layout

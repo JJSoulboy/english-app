@@ -53,19 +53,51 @@ class RemoteWhisperTests(unittest.TestCase):
         ts.Config.whisper_url, ts.remote_transcribe, ts.local_transcribe = self.saved
 
     def test_uses_the_gpu_machine_when_up(self):
+        ts._remote_failed_at = None
         ts.remote_transcribe = lambda audio, hint: "remote"
         self.assertEqual(ts.transcribe(b"audio", "hint"), "remote")
 
     def test_falls_back_when_the_gpu_machine_is_off(self):
+        ts._remote_failed_at = None
         def off(audio, hint):
             raise OSError("connection refused")
         ts.remote_transcribe = off
         self.assertEqual(ts.transcribe(b"audio", "hint"), "local")
 
+    def test_after_a_failure_the_gpu_machine_is_skipped_for_a_while(self):
+        calls = []
+        def off(audio, hint):
+            calls.append(1)
+            raise OSError("timed out")
+        ts.remote_transcribe = off
+        ts._remote_failed_at = None
+        ts.transcribe(b"audio", clock=lambda: 1000)
+        self.assertEqual(ts.transcribe(b"audio", clock=lambda: 1030), "local")  # within a minute: not tried
+        self.assertEqual(len(calls), 1)
+        ts.transcribe(b"audio", clock=lambda: 1100)  # later: tried again
+        self.assertEqual(len(calls), 2)
+        ts._remote_failed_at = None
+
     def test_local_only_when_not_configured(self):
         ts.Config.whisper_url = ""
         ts.remote_transcribe = lambda audio, hint: self.fail("should not call the GPU machine")
         self.assertEqual(ts.transcribe(b"audio"), "local")
+
+
+class AiStatusTests(unittest.TestCase):
+    def test_check_is_remembered_for_a_while(self):
+        now, calls = [0.0], []
+        status = ts.AiStatus(check=lambda: calls.append(1) or True, clock=lambda: now[0], ttl_s=15)
+        self.assertTrue(status.available())
+        now[0] = 10
+        status.available()
+        self.assertEqual(len(calls), 1)
+        now[0] = 20
+        status.available()
+        self.assertEqual(len(calls), 2)
+
+    def test_reports_down(self):
+        self.assertFalse(ts.AiStatus(check=lambda: False).available())
 
 
 class StaticTests(unittest.TestCase):

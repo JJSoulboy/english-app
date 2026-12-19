@@ -78,7 +78,20 @@ export const startTalk = (scene) => post("/talk/start", { scene });
 export const sayToTalk = (id, said) => post("/talk/say", { id, said });
 export const talkFeedback = (id) => post("/talk/feedback", { id });
 
+// Can an AI conversation start right now? The AI's computer is sometimes busy (games) or off.
+export async function aiAvailable() {
+  try {
+    const response = await fetch(talkApi() + "/talk/status", { cache: "no-store" });
+    return Boolean((await response.json()).ai);
+  } catch {
+    return false;
+  }
+}
+
+export const AI_RESTING = "AI 现在在休息（它的电脑在忙或者关着）。课可以照常练，AI 对话稍后再试。";
+
 export function talkErrorMessage(error) {
   if (error.message === "daily limit reached") return "今天的 AI 对话次数用完了，明天再来！";
+  if (error.message === "model unavailable") return AI_RESTING;
   return "现在连不上 AI 对话。请刷新页面，或稍后再试。";
 }
