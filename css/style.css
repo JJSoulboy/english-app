@@ -392,8 +392,8 @@ button svg { width: 1.2em; height: 1.2em; flex: none; }
 .checks li { padding: 0.7rem 1rem; border-radius: 16px; background: var(--card); }
 .checks .big { margin: 0; font-weight: 800; }
 .checks p { margin: 0.2rem 0; }
-.checks li.ok .big { color: #1f7a4d; }
-.checks li.bad .big { color: #c2352b; }
+.checks li.ok .big { color: light-dark(#1f7a4d, #6fdc9f); }
+.checks li.bad .big { color: light-dark(#c2352b, #ff8f80); }
 .meter { height: 18px; margin: 1rem 0; border-radius: 9px; background: var(--card); overflow: hidden; }
 .meter i { display: block; width: 0; height: 100%; background: var(--coral); transition: width 0.1s; }
 #device { margin-top: 1.5rem; font-size: 13px; overflow-wrap: anywhere; }
