@@ -97,6 +97,23 @@ class HearTests(unittest.TestCase):
         self.talks.hear(b"a", "x" * 1000)
         self.assertEqual(len(self.calls[0]), ts.Config.max_hint_chars)
 
+    def test_say_audio_hears_then_replies(self):
+        cid = self.talks.start("checkout")["id"]
+        result = self.talks.say_audio(cid, b"fake audio", "hint")
+        self.assertEqual(result["heard"], "no thank you")
+        self.assertEqual(result["en"], "Hi! Find everything okay?")
+
+    def test_say_audio_silence_skips_the_model(self):
+        talks = ts.Talks(llm=fake_llm([HI]), transcriber=lambda audio, hint: "")
+        cid = talks.start("checkout")["id"]
+        self.assertEqual(talks.say_audio(cid, b"quiet"), {"heard": ""})
+        self.assertEqual(talks.conversations[cid]["turns"], 0)
+
+    def test_say_audio_unknown_conversation_refused_first(self):
+        with self.assertRaises(ts.TalkError):
+            self.talks.say_audio("nope", b"audio")
+        self.assertEqual(self.calls, [])
+
     def test_daily_limit(self):
         for _ in range(ts.Config.max_hears_per_day):
             self.talks.hear(b"a")

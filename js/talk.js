@@ -45,12 +45,11 @@ async function post(path, data, timeoutMs = 120000) {
   }
 }
 
-// Recorded answer -> text, on the talk server (Whisper). hint: phrases the learner may say.
-export async function transcribe(audio, hint) {
+async function postAudio(path, audio) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 60000);
   try {
-    const response = await fetch(talkApi() + "/talk/hear?hint=" + encodeURIComponent(hint.slice(0, 400)), {
+    const response = await fetch(talkApi() + path, {
       method: "POST",
       headers: { "Content-Type": audio.type || "application/octet-stream" },
       body: audio,
@@ -58,10 +57,21 @@ export async function transcribe(audio, hint) {
     });
     const result = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(result.error || "HTTP " + response.status);
-    return result.text || "";
+    return result;
   } finally {
     clearTimeout(timer);
   }
+}
+
+// Recorded answer -> text, on the talk server (Whisper). hint: phrases the learner may say.
+export async function transcribe(audio, hint) {
+  const result = await postAudio("/talk/hear?hint=" + encodeURIComponent(hint.slice(0, 400)), audio);
+  return result.text || "";
+}
+
+// In a conversation: recorded answer -> text -> the AI's reply, in one trip. { heard, en, zh, end }
+export function sayAudioToTalk(id, audio, hint) {
+  return postAudio("/talk/say-audio?id=" + encodeURIComponent(id) + "&hint=" + encodeURIComponent(hint.slice(0, 400)), audio);
 }
 
 export const startTalk = (scene) => post("/talk/start", { scene });

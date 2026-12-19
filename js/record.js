@@ -8,7 +8,7 @@ export function canRecord() {
 
 // Resolves with the recording (a Blob), or null if nobody spoke.
 // Rejects with Error("not-allowed") / Error("audio-capture") like listen() in speech.js.
-export async function recordAnswer({ onStart, maxMs = 8000, quietMs = 1200, waitMs = 5000 } = {}) {
+export async function recordAnswer({ onStart, maxMs = 8000, quietMs = 900, waitMs = 5000 } = {}) {
   // Create the audio meter now, while we're still inside the tap: phones only allow audio from a tap.
   const context = new (window.AudioContext || window.webkitAudioContext)();
   context.resume();

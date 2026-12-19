@@ -2,7 +2,8 @@
 // Every screen says what is happening and what to do now (the step guide from ui.js).
 import { speak, listenErrorMessage, unlockSpeech } from "./speech.js";
 import { voiceMode, hearAnswer } from "./hear.js";
-import { talkApi, findTalkServer, startTalk, sayToTalk, talkFeedback, talkErrorMessage } from "./talk.js";
+import { talkApi, findTalkServer, startTalk, sayToTalk, sayAudioToTalk, talkFeedback, talkErrorMessage } from "./talk.js";
+import { recordAnswer } from "./record.js";
 import { KIT } from "./kit.js";
 import { LESSONS } from "./lessons.js";
 import { grade } from "./grade.js";
@@ -473,19 +474,50 @@ function talkScreen() {
     }
     aiTalks(REAL_SPEED);
   }
+  // While the AI works on its reply: "thinking" dots in the bubble, so the screen never looks frozen.
+  async function waitForReply(getReply) {
+    micState("waiting", "等一下…");
+    setStep(3, "等一下：" + role + "在想怎么回答你……");
+    document.getElementById("stranger").classList.add("thinking");
+    try {
+      return await getReply();
+    } finally {
+      document.getElementById("stranger")?.classList.remove("thinking");
+    }
+  }
+  function replyFailed(error) {
+    if (!stillHere()) return;
+    status.replaceChildren(line(talkErrorMessage(error), "warn"));
+    micState("", "按一下，回答");
+    setStep(2, "没连上。再按话筒说一次试试。");
+  }
+  // A typed or browser-recognised answer: send the text.
   async function send(said) {
     if (!last || last.end) return;
     addLog("them", last.en);
     addLog("me", said);
-    micState("waiting", "等一下…");
-    setStep(3, "等一下：" + role + "在想怎么回答你……");
     try {
-      hear(await sayToTalk(talkId, said));
+      hear(await waitForReply(() => sayToTalk(talkId, said)));
     } catch (error) {
+      replyFailed(error);
+    }
+  }
+  // A recorded answer: the server turns it into text and gets the reply in one trip (faster).
+  async function sendRecording(audio) {
+    if (!last || last.end) return;
+    try {
+      const result = await waitForReply(() => sayAudioToTalk(talkId, audio, hintFor()));
       if (!stillHere()) return;
-      status.replaceChildren(line(talkErrorMessage(error), "warn"));
-      micState("", "按一下，回答");
-      setStep(2, "没连上。再按话筒说一次试试。");
+      if (!result.heard) {
+        setStep(2, "没听到你说的话。按红色话筒，再说一次。离手机近一点。");
+        micState("", "按一下，回答");
+        return;
+      }
+      addLog("them", last.en);
+      addLog("me", result.heard);
+      hear(result);
+    } catch (error) {
+      replyFailed(error);
     }
   }
 
@@ -508,10 +540,42 @@ function talkScreen() {
   const chips = document.getElementById("chips");
   if (chips) phraseChips(chips);
 
+  function micFailed(error) {
+    micState("", "按一下，回答");
+    setStep(2, "话筒出了问题。看下面的说明。");
+    micTrouble(error, status, () => {
+      const box = document.createElement("div");
+      box.className = "chips";
+      phraseChips(box);
+      status.replaceChildren(line("点一句英语来回答：", "big"), box);
+    });
+  }
+  const speakNow = () => {
+    micState("listening", "请说！");
+    setStep(2, "现在请说英语！说完停一下就好。");
+  };
+
   answerButton?.addEventListener("click", async () => {
     micState("waiting", "准备中…");
     setStep(2, "话筒准备中，请稍等……");
     status.replaceChildren();
+    if (voiceMode() === "server") {
+      let audio;
+      try {
+        audio = await recordAnswer({ onStart: speakNow });
+      } catch (error) {
+        if (stillHere()) micFailed(error);
+        return;
+      }
+      if (!stillHere()) return;
+      if (!audio) {
+        setStep(2, "没听到声音。按红色话筒，再说一次。离手机近一点。");
+        micState("", "按一下，回答");
+        return;
+      }
+      sendRecording(audio);
+      return;
+    }
     let guesses;
     try {
       guesses = await hearAnswer({
@@ -526,15 +590,7 @@ function talkScreen() {
         },
       });
     } catch (error) {
-      if (!stillHere()) return;
-      micState("", "按一下，回答");
-      setStep(2, "话筒出了问题。看下面的说明。");
-      micTrouble(error, status, () => {
-        const box = document.createElement("div");
-        box.className = "chips";
-        phraseChips(box);
-        status.replaceChildren(line("点一句英语来回答：", "big"), box);
-      });
+      if (stillHere()) micFailed(error);
       return;
     }
     if (!stillHere()) return;

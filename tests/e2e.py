@@ -171,6 +171,26 @@ with sync_playwright() as p:
     heard = page.text_content("#feedback .heard")
     check("good" in heard.lower() and page.is_visible("#feedback.good"), "server mode: recorded answer understood: " + heard)
     page.screenshot(path=f"{OUT}/10-server-hearing.png", full_page=True)
+
+    # ...and in the AI conversation: one trip (record -> text -> reply), timed.
+    page = mic_browser.new_page(viewport={"width": 390, "height": 844})
+    page.add_init_script(NO_MIC)
+    page.goto(APP + ("/?talk=" + TALK if TALK else "/"))
+    page.wait_for_timeout(500)
+    page.click(".lesson[data-i='1']")
+    page.click("#go")
+    for _ in range(9):
+        page.click("#next")
+    page.click("#talk")
+    page.wait_for_function("document.getElementById('now').textContent.includes('轮到你')", timeout=180000)
+    started = page.evaluate("performance.now()")
+    page.click("#answer")
+    page.wait_for_selector("#log li.me", timeout=60000)
+    page.wait_for_function("document.getElementById('now').textContent.includes('轮到你')", timeout=60000)
+    seconds = (page.evaluate("performance.now()") - started) / 1000
+    me = page.text_content("#log li.me")
+    check("good" in me.lower(), f"server mode AI talk: recorded answer '{me}' got a reply, {seconds:.1f}s from tap (incl. ~1.5s of audio + 0.9s pause)")
+    page.screenshot(path=f"{OUT}/11-server-talk.png", full_page=True)
     mic_browser.close()
 
     # 6. Desktop size layout

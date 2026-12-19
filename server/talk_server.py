@@ -296,6 +296,14 @@ class Talks:
             self.heard_today += 1
         return {"text": self.transcriber(audio, str(hint)[: Config.max_hint_chars])}
 
+    def say_audio(self, cid, audio, hint=""):
+        """Recorded answer -> text -> the other person's reply, in one request (saves a round trip)."""
+        self._get(cid)  # unknown conversation: refuse before spending time on speech-to-text
+        heard = self.hear(audio, hint)["text"][: Config.max_said_chars]
+        if not heard:
+            return {"heard": ""}
+        return {"heard": heard, **self.say(cid, heard)}
+
     def transcript(self, cid):
         lines = []
         for message in self._get(cid)["messages"][2:]:
@@ -376,11 +384,16 @@ class Handler(BaseHTTPRequestHandler):
         try:
             length = int(self.headers.get("Content-Length") or 0)
             url = urllib.parse.urlsplit(self.path)
-            if url.path == "/talk/hear":  # body is the recorded audio itself
+            if url.path in ("/talk/hear", "/talk/say-audio"):  # body is the recorded audio itself
                 if length > Config.max_audio_bytes:
                     raise TalkError(413, "audio too long")
-                hint = urllib.parse.parse_qs(url.query).get("hint", [""])[0]
-                self._send(200, TALKS.hear(self.rfile.read(length), hint))
+                query = urllib.parse.parse_qs(url.query)
+                hint = query.get("hint", [""])[0]
+                audio = self.rfile.read(length)
+                if url.path == "/talk/hear":
+                    self._send(200, TALKS.hear(audio, hint))
+                else:
+                    self._send(200, TALKS.say_audio(query.get("id", [""])[0], audio, hint))
                 return
             if length > 2048:
                 raise TalkError(413, "request too large")
