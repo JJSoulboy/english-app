@@ -43,6 +43,31 @@ class FeedbackParseTests(unittest.TestCase):
         self.assertEqual(ts.parse_feedback(text)["tip_en"], "Card, please.")
 
 
+class RemoteWhisperTests(unittest.TestCase):
+    def setUp(self):
+        self.saved = (ts.Config.whisper_url, ts.remote_transcribe, ts.local_transcribe)
+        ts.Config.whisper_url = "http://gpu-pc:11436"
+        ts.local_transcribe = lambda audio, hint="": "local"
+
+    def tearDown(self):
+        ts.Config.whisper_url, ts.remote_transcribe, ts.local_transcribe = self.saved
+
+    def test_uses_the_gpu_machine_when_up(self):
+        ts.remote_transcribe = lambda audio, hint: "remote"
+        self.assertEqual(ts.transcribe(b"audio", "hint"), "remote")
+
+    def test_falls_back_when_the_gpu_machine_is_off(self):
+        def off(audio, hint):
+            raise OSError("connection refused")
+        ts.remote_transcribe = off
+        self.assertEqual(ts.transcribe(b"audio", "hint"), "local")
+
+    def test_local_only_when_not_configured(self):
+        ts.Config.whisper_url = ""
+        ts.remote_transcribe = lambda audio, hint: self.fail("should not call the GPU machine")
+        self.assertEqual(ts.transcribe(b"audio"), "local")
+
+
 class StaticTests(unittest.TestCase):
     def setUp(self):
         self.old = ts.Config.static_dir

@@ -40,6 +40,10 @@ class Config:
     max_reply_tokens = 120       # one short sentence + its translation
     max_conversations_per_day = 60
     whisper_model = os.environ.get("WHISPER_MODEL", "base.en")  # ~1 s per answer on 2 CPU cores
+    # Optional faster speech-to-text on another machine (GPU), same API as /talk/hear: POST audio,
+    # ?hint=..., answers {"text": ...}. If it's off or slow, the local model is used instead.
+    whisper_url = os.environ.get("WHISPER_URL", "")
+    whisper_url_timeout_s = 6
     max_audio_bytes = 2_000_000   # one short spoken answer is ~50-200 KB
     max_hint_chars = 400
     max_hears_per_day = 1500
@@ -184,7 +188,27 @@ _whisper = None
 _whisper_lock = threading.Lock()
 
 
+def remote_transcribe(audio, hint):
+    request = urllib.request.Request(
+        Config.whisper_url.rstrip("/") + "/transcribe?hint=" + urllib.parse.quote(hint),
+        data=audio,
+        headers={"Content-Type": "application/octet-stream"},
+    )
+    with urllib.request.urlopen(request, timeout=Config.whisper_url_timeout_s) as response:
+        return str(json.loads(response.read().decode("utf-8")).get("text", "")).strip()
+
+
 def transcribe(audio, hint=""):
+    """Recorded answer -> text: on the GPU machine if configured and up, else here."""
+    if Config.whisper_url and audio:
+        try:
+            return remote_transcribe(audio, hint)
+        except Exception as error:  # PC off, asleep, busy: fall back, don't fail the learner
+            print("remote whisper failed, using local:", type(error).__name__, flush=True)
+    return local_transcribe(audio, hint)
+
+
+def local_transcribe(audio, hint=""):
     """Recorded answer (webm/mp4/...) -> text. One at a time: the server has only 2 CPU cores."""
     global _whisper
     with _whisper_lock:
@@ -422,7 +446,7 @@ class Handler(BaseHTTPRequestHandler):
 def warm_up_whisper():
     """Load Whisper in the background at start, so the first answer isn't slow. Skipped if not installed."""
     try:
-        transcribe(b"")
+        local_transcribe(b"")
     except Exception:
         pass
 

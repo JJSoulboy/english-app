@@ -59,7 +59,8 @@ function wirePhraseButtons(list) {
 }
 
 // The phrases the learner might say in this lesson: helps the server's speech-to-text with an accent.
-const hintFor = () => phrases.map((phrase) => phrase.en).join(" ");
+// "What?" and "Pardon?" are common real answers that aren't written in the lessons.
+const hintFor = () => ["What?", "Pardon?", ...phrases.map((phrase) => phrase.en)].join(" ");
 
 // When the mic fails: the reason, plus a way forward (test the mic, or answer without it).
 function micTrouble(error, box, answerWithoutMic) {

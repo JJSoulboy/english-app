@@ -32,11 +32,24 @@ export async function recordAnswer({ onStart, maxMs = 8000, quietMs = 900, waitM
   const samples = new Uint8Array(analyser.fftSize);
 
   recorder.start(250);
+  // Phones need a moment before the mic really delivers sound. Only say "speak now" once it does,
+  // or the start of a short answer ("What?") is lost and misheard.
+  await new Promise((ready) => {
+    const since = performance.now();
+    const check = setInterval(() => {
+      analyser.getByteTimeDomainData(samples);
+      const live = samples.some((value) => value !== 128);
+      if (live || performance.now() - since > 800) {
+        clearInterval(check);
+        setTimeout(ready, 150); // a little extra, so the first sound is safely recorded
+      }
+    }, 30);
+  });
   if (onStart) onStart();
 
   // Watch the volume: stop after a pause that follows speech, or if nobody speaks, or at the time limit.
   let spoke = false;
-  const started = performance.now();
+  const started = performance.now(); // counted from "speak now"
   let lastLoud = started;
   await new Promise((done) => {
     const timer = setInterval(() => {
