@@ -52,12 +52,34 @@ class Config:
 # Only these app files are served; never the server code, tests or dotfiles.
 STATIC_FILES = re.compile(r"^/(index\.html|tests\.html|(css|js)/[a-z0-9_.-]+\.(css|js))$")
 
+# Code files are served under /v/<version>/..., and the page asks for that address. A new version
+# gets a new address, so no browser or Cloudflare copy of old code can ever be used by mistake.
+VERSIONED = re.compile(r"^/v/[0-9a-f]{1,16}(/(css|js)/.*)$")
+
+
+def app_version():
+    """Changes whenever any code file changes: newest modification time of css/ and js/."""
+    root = Config.static_dir
+    times = [os.path.getmtime(os.path.join(root, d, f)) for d in ("css", "js") for f in os.listdir(os.path.join(root, d))]
+    return format(int(max(times) * 1000), "x")[-12:]
+
+
+def page_html(full):
+    """index.html with its code addresses pointing at the current version."""
+    with open(full, encoding="utf-8") as f:
+        html = f.read()
+    version = app_version()
+    return html.replace('href="css/', f'href="v/{version}/css/').replace('src="js/', f'src="v/{version}/js/')
+
 
 def static_path(url_path):
     """URL path -> file path inside static_dir, or None if it isn't an app file."""
     path = url_path.split("?", 1)[0].split("#", 1)[0]
     if path == "/":
         path = "/index.html"
+    versioned = VERSIONED.match(path)
+    if versioned:
+        path = versioned.group(1)
     if not Config.static_dir or not STATIC_FILES.match(path):
         return None
     root = os.path.realpath(Config.static_dir)
@@ -332,15 +354,21 @@ class Handler(BaseHTTPRequestHandler):
         if not full:
             self._send(404, {"error": "not found"})
             return
-        with open(full, "rb") as f:
-            body = f.read()
+        if full.endswith("index.html"):
+            body = page_html(full).encode("utf-8")
+            cache = "no-store"  # the page is small: always fresh, so it always points at the newest code
+        else:
+            with open(full, "rb") as f:
+                body = f.read()
+            # Versioned code never changes at its address; unversioned (old links) must not be kept.
+            cache = "public, max-age=31536000, immutable" if VERSIONED.match(self.path.split("?")[0]) else "no-store"
         kind = mimetypes.guess_type(full)[0] or "application/octet-stream"
         if kind.startswith("text/") or kind.endswith("javascript"):
             kind += "; charset=utf-8"
         self.send_response(200)
         self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-cache")  # always check for a newer version
+        self.send_header("Cache-Control", cache)
         self.end_headers()
         self.wfile.write(body)
 

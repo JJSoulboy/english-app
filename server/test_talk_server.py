@@ -60,6 +60,16 @@ class StaticTests(unittest.TestCase):
                      "/js/%2e%2e/server/talk_server.py", "/tests/e2e.py", "/.gitignore", "/js/missing.js"]:
             self.assertIsNone(ts.static_path(path), path)
 
+    def test_versioned_code_addresses(self):
+        self.assertTrue(ts.static_path("/v/abc123/js/app.js"))
+        self.assertIsNone(ts.static_path("/v/abc123/server/talk_server.py"))
+        self.assertIsNone(ts.static_path("/v/abc123/../server/talk_server.py"))
+
+    def test_page_points_at_current_version(self):
+        html = ts.page_html(ts.static_path("/"))
+        self.assertIn('src="v/' + ts.app_version() + '/js/app.js"', html)
+        self.assertIn('href="v/' + ts.app_version() + '/css/style.css"', html)
+
     def test_off_when_not_configured(self):
         ts.Config.static_dir = ""
         self.assertIsNone(ts.static_path("/index.html"))
