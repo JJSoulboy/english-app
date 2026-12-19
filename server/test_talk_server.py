@@ -108,6 +108,16 @@ class HearTests(unittest.TestCase):
     def test_audio_becomes_text(self):
         self.assertEqual(self.talks.hear(b"fake audio", "No, thank you."), {"text": "no thank you"})
 
+    def test_clarity_adds_a_pass_without_hint(self):
+        talks = ts.Talks(llm=fake_llm([HI]), transcriber=lambda audio, hint: "card please" if hint else "car peas")
+        self.assertEqual(talks.hear(b"a", "Card, please.", clarity=True), {"text": "card please", "plain": "car peas"})
+
+    def test_no_clarity_pass_unless_asked_or_when_nothing_heard(self):
+        self.talks.hear(b"a", "hint")
+        self.assertEqual(self.calls, ["hint"])
+        silent = ts.Talks(llm=fake_llm([HI]), transcriber=lambda audio, hint: "")
+        self.assertEqual(silent.hear(b"a", "hint", clarity=True), {"text": ""})
+
     def test_empty_audio_refused(self):
         with self.assertRaises(ts.TalkError):
             self.talks.hear(b"")

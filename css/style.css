@@ -391,6 +391,10 @@ button svg { width: 1.2em; height: 1.2em; flex: none; }
 .next-step { display: inline-block; padding: 0.6rem 1rem; border-radius: 14px; background: rgba(0, 0, 0, 0.15); font-size: 20px; font-weight: 800; }
 .row { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.5rem; }
 
+.clarity { margin-top: 0.85rem; padding: 0.75rem 1rem; border-radius: 16px; background: #fff; color: #24172f; }
+.clarity .big { font-size: 19px; }
+.clarity .tool { background: var(--coral); color: #fff; }
+
 /* ---------- mic test ---------- */
 .checks { list-style: none; padding: 0; margin: 0 0 1rem; display: grid; gap: 0.6rem; }
 .checks li { padding: 0.7rem 1rem; border-radius: 16px; background: var(--card); }

@@ -8,7 +8,8 @@ import { KIT } from "./kit.js";
 import { LESSONS } from "./lessons.js";
 import { grade } from "./grade.js";
 import { pickRandom } from "./pick.js";
-import { loadProgress, saveLessonDone, streak, today } from "./progress.js";
+import { loadProgress, saveLessonDone, saveUnclearWords, streak, today } from "./progress.js";
+import { unclearWords } from "./clarity.js";
 import { micCheckScreen } from "./miccheck.js";
 import {
   app, SCENE_COLOURS, ICON, person, learner, show, currentScreen, on, line, english,
@@ -256,6 +257,23 @@ function drillScreen() {
     bubble.classList.add("said");
   }
 
+  // Right answer, but some words may be hard for a stranger to catch: show them, let them listen
+  // slowly and say it again. Still counts as answered: speaking up comes first.
+  let wasUnclear = false;
+  function showUnclear(missed, sentence) {
+    saveUnclearWords(missed);
+    const box = document.createElement("div");
+    box.className = "clarity";
+    box.append(line(missed.length ? "注意：外国人可能听不清这几个词：" : "注意：外国人可能听不太清楚。", "big"));
+    const row = document.createElement("div");
+    row.className = "row";
+    for (const word of missed) row.append(playButton(word, word, SLOW));
+    row.append(playButton("慢慢听整句", sentence, SLOW));
+    box.append(row, line("听一听，然后按红色话筒再说一次。"));
+    feedback.append(box);
+    setStep(2, "答对了！不过有的词可能听不清。听一听，再按话筒说一次；或者按「下一句」。");
+  }
+
   // No speech recognition (or no mic): the learner said it out loud; show a good answer to compare with.
   function selfCheck() {
     feedback.replaceChildren();
@@ -289,6 +307,7 @@ function drillScreen() {
     try {
       guesses = await hearAnswer({
         hint: hintFor(),
+        clarity: true, // also hear it like a stranger would (server mode only)
         onStart: () => {
           micState("listening", "请说！");
           setStep(2, "现在请说英语！说完停一下就好。");
@@ -309,6 +328,10 @@ function drillScreen() {
     micState("", "再说一次");
 
     const { result, said, slow } = grade(item, guesses, phrases);
+    // Understood with the lesson's hint, but would a stranger with no hint understand too?
+    const strangerMissed = guesses.plain !== undefined && (result === "good" || result === "ask_again")
+      && grade(item, guesses.plain ? [guesses.plain] : [], phrases).result !== result
+      ? unclearWords(guesses[0], guesses.plain) : null;
     if (result === "silent") {
       setStep(2, "没听到声音。按红色话筒，再说一次。离手机近一点。");
       return;
@@ -321,9 +344,11 @@ function drillScreen() {
         line("对方说的是：" + item.en + "（" + item.zh + "）"),
       );
       finished("答对了！按「下一句」继续。");
+      if (strangerMissed) showUnclear(strangerMissed, phraseById[usedId].en);
     } else if (result === "ask_again") {
       feedback.append(line("很好！听不懂就这样说。", "big"), line("对方会再说一遍。听完再回答，或者按「下一句」。"));
       finished("很好！对方再说一遍。");
+      if (strangerMissed) showUnclear(strangerMissed, guesses[0]);
       strangerSays(item.en, slow ? SLOW : speed);
     } else {
       const best = phraseById[item.best];
@@ -333,6 +358,10 @@ function drillScreen() {
       );
       setStep(2, "再试一次：按红色话筒，说上面这句。也可以按「下一句」跳过。");
     }
+    if (wasUnclear && !strangerMissed && (result === "good" || result === "ask_again")) {
+      feedback.append(line("这次说得很清楚，外国人也能听懂！", "big"));
+    }
+    wasUnclear = Boolean(strangerMissed);
     feedback.append(line("听到你说：" + guesses[0], "heard"));
   });
 

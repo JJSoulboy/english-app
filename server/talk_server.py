@@ -308,7 +308,9 @@ class Talks:
             conversation["done"] = reply["end"]
         return reply
 
-    def hear(self, audio, hint=""):
+    def hear(self, audio, hint="", clarity=False):
+        """Audio -> {"text"} (with the lesson's phrases as a hint). With clarity, also {"plain"}: the same
+        audio heard with no hint, like a stranger with no idea what's coming would hear it."""
         if not audio:
             raise TalkError(400, "no audio")
         if len(audio) > Config.max_audio_bytes:
@@ -318,7 +320,10 @@ class Talks:
             if self.heard_today >= Config.max_hears_per_day:
                 raise TalkError(429, "daily limit reached")
             self.heard_today += 1
-        return {"text": self.transcriber(audio, str(hint)[: Config.max_hint_chars])}
+        result = {"text": self.transcriber(audio, str(hint)[: Config.max_hint_chars])}
+        if clarity and result["text"]:
+            result["plain"] = self.transcriber(audio, "")
+        return result
 
     def say_audio(self, cid, audio, hint=""):
         """Recorded answer -> text -> the other person's reply, in one request (saves a round trip)."""
@@ -415,7 +420,7 @@ class Handler(BaseHTTPRequestHandler):
                 hint = query.get("hint", [""])[0]
                 audio = self.rfile.read(length)
                 if url.path == "/talk/hear":
-                    self._send(200, TALKS.hear(audio, hint))
+                    self._send(200, TALKS.hear(audio, hint, query.get("clarity", ["0"])[0] == "1"))
                 else:
                     self._send(200, TALKS.say_audio(query.get("id", [""])[0], audio, hint))
                 return

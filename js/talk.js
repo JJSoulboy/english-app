@@ -64,9 +64,9 @@ async function postAudio(path, audio) {
 }
 
 // Recorded answer -> text, on the talk server (Whisper). hint: phrases the learner may say.
-export async function transcribe(audio, hint) {
-  const result = await postAudio("/talk/hear?hint=" + encodeURIComponent(hint.slice(0, 400)), audio);
-  return result.text || "";
+// clarity: also get { plain }, the same audio heard with no hint (what a stranger would catch).
+export function transcribe(audio, hint, clarity = false) {
+  return postAudio("/talk/hear?hint=" + encodeURIComponent(hint.slice(0, 400)) + (clarity ? "&clarity=1" : ""), audio);
 }
 
 // In a conversation: recorded answer -> text -> the AI's reply, in one trip. { heard, en, zh, end }

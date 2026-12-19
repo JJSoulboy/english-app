@@ -4,7 +4,8 @@ import { LESSON0 } from "./lesson0.js";
 import { grade } from "./grade.js";
 import { pickRandom } from "./pick.js";
 import { LESSONS } from "./lessons.js";
-import { withLessonDone, streak, today } from "./progress.js";
+import { withLessonDone, withUnclearWords, streak, today } from "./progress.js";
+import { unclearWords } from "./clarity.js";
 
 const results = [];
 
@@ -91,6 +92,10 @@ test("progress: first finish records times and best", () => {
   const next = withLessonDone({ days: [], lessons: {} }, 1, 7, 9, "2026-12-19");
   equal(next, { days: ["2026-12-19"], lessons: { 1: { times: 1, best: 7, of: 9 } } });
 });
+test("progress: unclear words are counted", () => {
+  const p = withUnclearWords(withUnclearWords({ days: [], lessons: {} }, ["thank"]), ["thank", "card"]);
+  equal(p.unclear, { thank: 2, card: 1 });
+});
 test("progress: best score never goes down, same day counted once", () => {
   let p = withLessonDone({ days: [], lessons: {} }, 1, 8, 9, "2026-12-19");
   p = withLessonDone(p, 1, 5, 9, "2026-12-19");
@@ -102,6 +107,11 @@ test("streak: not practised yet today still keeps yesterday's streak", () => equ
 test("streak: a gap resets it", () => equal(streak(["2026-12-15", "2026-12-19"], "2026-12-19"), 1));
 test("streak: across a month end", () => equal(streak(["2026-11-30", "2026-12-01"], "2026-12-01"), 2));
 test("today: uses the local date format", () => equal(today(new Date(2026, 0, 5, 23, 30)), "2026-01-05"));
+
+test("clarity: words a stranger missed", () => equal(unclearWords("Card, please.", "Car, peas."), ["card", "please"]));
+test("clarity: nothing missed when both agree", () => equal(unclearWords("No, thank you.", "no thank you"), []));
+test("clarity: filler words don't count", () => equal(unclearWords("Uh, the card.", "card"), []));
+test("clarity: stranger heard nothing", () => equal(unclearWords("Sorry?", ""), ["sorry"]));
 
 const failed = results.filter((r) => !r.ok);
 document.getElementById("summary").textContent =

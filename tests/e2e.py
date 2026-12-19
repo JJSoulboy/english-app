@@ -38,7 +38,12 @@ window.webkitSpeechRecognition = FakeRecognition;
 speechSynthesis.speak = (u) => setTimeout(() => u.onend && u.onend(), 30);
 speechSynthesis.cancel = () => {};
 """
-NO_MIC = "delete window.SpeechRecognition; delete window.webkitSpeechRecognition;" + FAKE_SPEECH.split("window.SpeechRecognition = FakeRecognition;")[1]
+NO_MIC = """
+delete window.SpeechRecognition;
+delete window.webkitSpeechRecognition;
+speechSynthesis.speak = (u) => setTimeout(() => u.onend && u.onend(), 30);
+speechSynthesis.cancel = () => {};
+"""
 
 # No voice at all: no recognition and no recording.
 NO_VOICE = "delete window.MediaRecorder;" + NO_MIC
@@ -160,6 +165,10 @@ with sync_playwright() as p:
     ])
     page = mic_browser.new_page(viewport={"width": 390, "height": 844})
     page.add_init_script(NO_MIC)
+    mic_errors = []
+    page.on("pageerror", lambda e: mic_errors.append(str(e)))
+    hear_replies = []
+    page.on("response", lambda r: "/talk/hear" in r.url and hear_replies.append(r))
     page.goto(APP + ("/?talk=" + TALK if TALK else "/"))
     page.wait_for_timeout(500)  # let the app find the talk server
     page.click(".lesson[data-i='1']")
@@ -171,6 +180,27 @@ with sync_playwright() as p:
     heard = page.text_content("#feedback .heard")
     check("good" in heard.lower() and page.is_visible("#feedback.good"), "server mode: recorded answer understood: " + heard)
     page.screenshot(path=f"{OUT}/10-server-hearing.png", full_page=True)
+    reply = hear_replies[-1].json() if hear_replies else {}
+    check("plain" in reply, "server mode: answer also heard without hint (stranger check): " + str(reply))
+    check(not mic_errors, "server mode: no page errors " + "; ".join(mic_errors))
+
+    # Unclear to a stranger: with the hint it's "Card, please.", without it only "Car peas."
+    page = mic_browser.new_page(viewport={"width": 390, "height": 844})
+    page.add_init_script(NO_MIC)
+    page.route("**/talk/hear*", lambda route: route.fulfill(
+        status=200, content_type="application/json", body='{"text": "Card, please.", "plain": "Car peas."}'))
+    page.goto(APP + ("/?talk=" + TALK if TALK else "/"))
+    page.wait_for_timeout(500)
+    page.click(".lesson[data-i='1']")
+    page.click("#go")
+    for _ in range(5):
+        page.click("#next")  # to "Will that be card or cash?"
+    page.click("#answer")
+    page.wait_for_selector(".clarity", timeout=30000)
+    clarity = page.text_content(".clarity")
+    check("card" in clarity and "please" in clarity and page.is_visible("#feedback.good"),
+          "stranger check: right answer still counts, unclear words shown: " + clarity)
+    page.screenshot(path=f"{OUT}/12-unclear.png", full_page=True)
 
     # ...and in the AI conversation: one trip (record -> text -> reply), timed.
     page = mic_browser.new_page(viewport={"width": 390, "height": 844})

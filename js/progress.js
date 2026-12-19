@@ -1,5 +1,6 @@
 // Progress, saved only on this device (localStorage). Nothing is sent anywhere.
-// Shape: { days: ["2026-12-19", ...], lessons: { "1": { times: 3, best: 8, of: 9 } } }
+// Shape: { days: ["2026-12-19", ...], lessons: { "1": { times: 3, best: 8, of: 9 } },
+//          unclear: { "thank": 2 } }   <- words a stranger may not catch yet, for practice later
 
 const KEY = "progress";
 
@@ -12,9 +13,9 @@ export function today(date = new Date()) {
 export function loadProgress(storage = localStorage) {
   try {
     const data = JSON.parse(storage.getItem(KEY) || "{}");
-    return { days: Array.isArray(data.days) ? data.days : [], lessons: data.lessons || {} };
+    return { days: Array.isArray(data.days) ? data.days : [], lessons: data.lessons || {}, unclear: data.unclear || {} };
   } catch {
-    return { days: [], lessons: {} };
+    return { days: [], lessons: {}, unclear: {} };
   }
 }
 
@@ -22,6 +23,7 @@ export function loadProgress(storage = localStorage) {
 export function withLessonDone(progress, lessonNumber, answered, total, day) {
   const old = progress.lessons[lessonNumber] || { times: 0, best: 0, of: total };
   return {
+    ...progress,
     days: progress.days.includes(day) ? progress.days : [...progress.days, day].slice(-60),
     lessons: {
       ...progress.lessons,
@@ -47,4 +49,16 @@ export function streak(days, day) {
     date.setDate(date.getDate() - 1);
   }
   return count;
+}
+
+// Pure: count words that were unclear this time.
+export function withUnclearWords(progress, list) {
+  const unclear = { ...(progress.unclear || {}) };
+  for (const word of list) unclear[word] = (unclear[word] || 0) + 1;
+  return { ...progress, unclear };
+}
+
+export function saveUnclearWords(list, storage = localStorage) {
+  if (!list.length) return;
+  storage.setItem(KEY, JSON.stringify(withUnclearWords(loadProgress(storage), list)));
 }

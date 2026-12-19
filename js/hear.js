@@ -18,27 +18,30 @@ export function voiceMode() {
 
 // Resolves with guesses of what was said (best first), or [] if nothing was heard.
 // onStart: the mic is on, tell them to speak. onThinking: recording done, turning it into text.
-export async function hearAnswer({ onStart, onThinking, hint = "" } = {}) {
-  if (voiceMode() === "server") return viaServer({ onStart, onThinking, hint });
+// clarity: (server only) guesses.plain = what a stranger with no hint would have heard.
+export async function hearAnswer({ onStart, onThinking, hint = "", clarity = false } = {}) {
+  if (voiceMode() === "server") return viaServer({ onStart, onThinking, hint, clarity });
   try {
     return await listen({ onStart });
   } catch (error) {
     // The browser refused its speech service (common on Apple devices): switch to the server for good.
     if (["service-not-allowed", "network"].includes(error.message) && talkApi() && canRecord()) {
       localStorage.setItem(KEY, "server");
-      return viaServer({ onStart, onThinking, hint });
+      return viaServer({ onStart, onThinking, hint, clarity });
     }
     throw error;
   }
 }
 
-async function viaServer({ onStart, onThinking, hint }) {
+async function viaServer({ onStart, onThinking, hint, clarity }) {
   const audio = await recordAnswer({ onStart });
   if (!audio) return [];
   if (onThinking) onThinking();
   try {
-    const text = await transcribe(audio, hint);
-    return text ? [text] : [];
+    const result = await transcribe(audio, hint, clarity);
+    const guesses = result.text ? [result.text] : [];
+    if (clarity) guesses.plain = result.plain || "";
+    return guesses;
   } catch {
     throw new Error("server-hearing");
   }
