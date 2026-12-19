@@ -9,6 +9,8 @@ export function speak(text, rate = 1, lang = "en-US") {
     utterance.rate = rate;
     utterance.onend = resolve;
     utterance.onerror = resolve;
+    // Some phones never report the end of speech; don't let the app wait forever.
+    setTimeout(resolve, 2500 + (text.length * 120) / rate);
     speechSynthesis.cancel(); // stop anything still playing, so taps don't pile up
     speechSynthesis.speak(utterance);
   });
@@ -84,8 +86,15 @@ export function deviceKind() {
   return "computer";
 }
 
+// Opened inside an app (WeChat, Facebook, ...) instead of a real browser: these often block the mic.
+export function inAppBrowser() {
+  return /MicroMessenger|WeChat|FBAN|FBAV|Instagram|Line\/|QQ\//i.test(navigator.userAgent);
+}
+
 const MIC_HELP = {
-  apple: "iPhone / iPad：设置 → Safari（或你用的浏览器）→ 麦克风 → 允许。如果还不行，打开 设置 → Siri（听写）。",
+  apple:
+    "iPhone / iPad：① 地址栏左边的「大小」按钮 → 网站设置 → 麦克风 → 允许；" +
+    "② 设置 → 通用 → 键盘 → 打开「启用听写」；③ 设置 → Siri → 打开。改完后把 Safari 完全关掉再打开。",
   android: "安卓手机：点地址栏左边的小图标 → 权限 → 麦克风 → 允许。",
   computer: "电脑：点地址栏左边的小图标 → 麦克风 → 允许。",
 };
@@ -96,8 +105,10 @@ export function listenErrorMessage(error) {
     case "unsupported":
       return "这个浏览器不能听你说话。可以换 Chrome、Safari 或 Edge；也可以不用话筒，自己大声说。";
     case "not-allowed":
+      return "麦克风没有被允许。" + MIC_HELP[deviceKind()];
     case "service-not-allowed":
-      return "请允许这个网页使用麦克风。" + MIC_HELP[deviceKind()];
+      // On iPhone/iPad this usually means dictation (听写) or Siri is turned off, not the mic itself.
+      return "语音识别被关掉了。" + MIC_HELP[deviceKind()];
     case "network":
       return "需要网络才能听。请检查 Wi-Fi 或流量。";
     case "audio-capture":

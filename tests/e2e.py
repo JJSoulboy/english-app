@@ -71,8 +71,16 @@ with sync_playwright() as p:
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.goto(APP + ("/?talk=" + TALK if TALK else "/"))
     page.screenshot(path=f"{OUT}/1-home.png", full_page=True)
+    check(page.text_content(".lesson[data-i='1'] .status") == "还没练过", "home shows lesson status")
     page.click(".lesson[data-i='1']")
+    page.screenshot(path=f"{OUT}/1b-intro.png", full_page=True)
     page.click("#go")
+    page.wait_for_function("document.getElementById('now').textContent.includes('轮到你')", timeout=10000)
+    check(page.is_visible("#steps li.step-now[data-step='2']"), "drill: step guide says it's the learner's turn")
+    page.click("#help")
+    text = page.text_content("#text")
+    check("Hi there" in text and "你好" in text, "看文字 shows English and Chinese: " + text)
+    page.screenshot(path=f"{OUT}/2a-drill-text.png", full_page=True)
     answers = ["good thanks", "yes", "no I don't", "no", "okay", "card please", "okay", "yes", "thank you you too"]
     for i, answer in enumerate(answers):
         say(page, answer)
@@ -83,6 +91,13 @@ with sync_playwright() as p:
     check(page.text_content(".score").startswith("9"), "lesson 1 all 9 answered: " + page.text_content(".score"))
     page.screenshot(path=f"{OUT}/3-done.png", full_page=True)
     check(page.is_visible("#talk"), "done screen offers the AI conversation")
+    page.click("#home")
+    check(page.text_content(".lesson[data-i='1'] .status").startswith("练过 1 次"), "home remembers the finished lesson")
+    page.screenshot(path=f"{OUT}/1c-home-after.png", full_page=True)
+    page.click(".lesson[data-i='1']")
+    page.click("#go")
+    for _ in range(9):
+        page.click("#next")
 
     page.click("#talk")
     page.wait_for_selector("#answer:not([disabled])", timeout=180000)
@@ -118,13 +133,21 @@ with sync_playwright() as p:
     for _ in range(9):
         page.click("#next")
     page.click("#talk")
-    page.wait_for_function("() => document.querySelector('#bubble') && !document.querySelector('.chip').disabled && document.querySelector('#status').textContent === ''", timeout=180000)
+    page.wait_for_function("document.getElementById('now').textContent.includes('轮到你')", timeout=180000)
     page.click(".chip >> nth=0")
     page.wait_for_selector("#log li.me", timeout=180000)
     check(page.text_content("#log li.me") == "Good, thanks!", "no-mic AI talk: tapping a phrase sends it")
     page.screenshot(path=f"{OUT}/7-no-mic-talk.png", full_page=True)
 
-    # 4. Desktop size layout
+    # 4. Mic test screen opens and runs its first checks
+    page = browser.new_page(viewport={"width": 390, "height": 844})
+    page.add_init_script(FAKE_SPEECH)
+    page.goto(APP + "/")
+    page.click("#miccheck")
+    check(page.locator(".checks li").count() == 3, "mic test shows its 3 first checks")
+    page.screenshot(path=f"{OUT}/9-miccheck.png", full_page=True)
+
+    # 5. Desktop size layout
     page = browser.new_page(viewport={"width": 1280, "height": 800})
     page.add_init_script(FAKE_SPEECH)
     page.goto(APP + "/")

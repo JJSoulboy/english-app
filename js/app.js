@@ -1,58 +1,21 @@
 // The app's screens: home -> lesson intro -> one drill at a time -> done -> (optional) AI conversation.
-// Each screen function replaces the contents of <main id="app"> and wires up its buttons.
+// Every screen says what is happening and what to do now (the step guide from ui.js).
 import { speak, listen, listenErrorMessage, canListen, unlockSpeech } from "./speech.js";
 import { talkApi, findTalkServer, startTalk, sayToTalk, talkFeedback, talkErrorMessage } from "./talk.js";
 import { KIT } from "./kit.js";
 import { LESSONS } from "./lessons.js";
 import { grade } from "./grade.js";
 import { pickRandom } from "./pick.js";
+import { loadProgress, saveLessonDone, streak, today } from "./progress.js";
+import { micCheckScreen } from "./miccheck.js";
+import {
+  app, SCENE_COLOURS, ICON, person, learner, show, currentScreen, on, line, english,
+  playButton, strangerSays, showText, stepsHTML, setStep,
+} from "./ui.js";
 
 const REAL_SPEED = 1;
 const GENTLE_SPEED = 0.75; // the "slow round" of a scene lesson
 const SLOW = 0.6;          // the 慢一点 button
-const app = document.getElementById("app");
-
-// Each place gets its own background colour, so drills feel like different scenes.
-const SCENE_COLOURS = {
-  "超市收银": "#1f9d8b",
-  "超市": "#1f9d8b",
-  "商店": "#2f7fd6",
-  "餐厅": "#e9802f",
-  "街上": "#56708a",
-  "药店": "#d6456a",
-  "电话": "#2f7fd6",
-  "快递": "#b07a1f",
-  "门口": "#b07a1f",
-  "医生诊所": "#3a8fb7",
-  "咖啡店": "#a0603a",
-  "公交": "#e0a21a",
-  "邻居": "#4f9a4a",
-  "银行": "#4a5fb0",
-};
-
-const ICON = {
-  play: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z" fill="currentColor"/></svg>`,
-  mic: `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2.5" width="6" height="12" rx="3" fill="currentColor"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>`,
-  star: `<svg class="star" viewBox="0 0 100 100" aria-hidden="true"><path d="M50 6l13 27 30 4-22 21 5 30-26-14-26 14 5-30L7 37l30-4z" fill="#ffc93c"/><path d="M50 6v76l-26 14 5-30L7 37l30-4z" fill="#000" opacity=".08"/></svg>`,
-};
-
-// The cartoon stranger: head, hair, shirt in the scene's colour, and a mouth that moves while talking.
-function person(shirt) {
-  return `
-    <svg class="person" viewBox="0 0 120 140" aria-hidden="true">
-      <ellipse cx="60" cy="135" rx="46" ry="5" fill="#000" opacity=".15"/>
-      <path d="M12 136c0-30 21-50 48-50s48 20 48 50z" fill="${shirt}"/>
-      <path d="M12 136c0-30 21-50 48-50-14 10-22 28-22 50z" fill="#000" opacity=".12"/>
-      <path d="M48 86h24l-12 14z" fill="#fff" opacity=".9"/>
-      <circle cx="60" cy="52" r="31" fill="#f4c7a1"/>
-      <path d="M29 52c0-21 14-34 31-34s31 13 31 32c-9-10-24-14-37-11-11 2-18 7-25 13z" fill="#3b2a24"/>
-      <circle cx="49" cy="57" r="3.5" fill="#24172f"/>
-      <circle cx="71" cy="57" r="3.5" fill="#24172f"/>
-      <circle cx="43" cy="66" r="4.5" fill="#ff8f7a" opacity=".5"/>
-      <circle cx="77" cy="66" r="4.5" fill="#ff8f7a" opacity=".5"/>
-      <ellipse class="mouth" cx="60" cy="70" rx="7" ry="3" fill="#8a2a2a"/>
-    </svg>`;
-}
 
 // What's being practised right now.
 let lesson = null;    // the lesson object from lessons.js
@@ -62,37 +25,13 @@ let drills = [];      // this session's lines, in the order they'll hear them
 let speed = REAL_SPEED;
 let index = 0;        // which drill we're on
 const answeredDrills = new Set(); // drills where the learner spoke up (a Set, so going back never counts one twice)
-let talkTurn = 0;     // so an old line finishing doesn't stop the animation of a newer one
 
-let screenCount = 0; // bumps on every screen change, so late server replies for an old screen are ignored
-
-function show(html) {
-  screenCount++;
-  app.innerHTML = html;
-  window.scrollTo(0, 0);
-}
-
-function on(id, handler) {
-  document.getElementById(id).addEventListener("click", handler);
-}
-
-// A <p> whose text is set safely (heard speech is never put into innerHTML).
-function line(text, className = "") {
-  const p = document.createElement("p");
-  p.textContent = text;
-  p.className = className;
-  return p;
-}
-
-// The stranger says a line: the mouth and sound bars move until the voice stops.
-function strangerSays(text, rate) {
-  const stranger = document.getElementById("stranger");
-  const turn = ++talkTurn;
-  stranger.classList.add("talking");
-  speak(text, rate).then(() => {
-    if (turn === talkTurn) stranger.classList.remove("talking");
-  });
-}
+// Speech recognition works in most browsers, but not all (e.g. Firefox). Without it the
+// lesson still works: the learner answers out loud, then checks against a suggested answer.
+const micWorks = canListen();
+const browserWarning = micWorks
+  ? ""
+  : `<p class="note">这个浏览器听不到你说话，但一样可以练：大声说出来，然后自己对答案。</p>`;
 
 // A list of phrases, each a big button that plays it.
 function phraseButtons(list) {
@@ -116,45 +55,78 @@ function wirePhraseButtons(list) {
   });
 }
 
-// Speech recognition works in most browsers, but not all (e.g. Firefox). Without it the
-// lesson still works: the learner answers out loud, then checks against the suggested answer.
-const micWorks = canListen();
-const browserWarning = micWorks
-  ? ""
-  : `<p class="note">这个浏览器听不到你说话，但一样可以练：大声说出来，然后自己对答案。</p>`;
+// When the mic fails: the reason, plus a way forward (test the mic, or answer without it).
+function micTrouble(error, box, answerWithoutMic) {
+  const test = document.createElement("button");
+  test.className = "tool";
+  test.textContent = "测试话筒";
+  test.addEventListener("click", () => micCheckScreen(homeScreen));
+  const skip = document.createElement("button");
+  skip.className = "tool";
+  skip.textContent = "不用话筒，自己说";
+  skip.addEventListener("click", answerWithoutMic);
+  const buttons = document.createElement("div");
+  buttons.className = "row";
+  buttons.append(skip, test);
+  box.append(line(listenErrorMessage(error), "warn"), buttons);
+}
+
+// ---------- home ----------
 
 function homeScreen() {
+  const progress = loadProgress();
+  const days = streak(progress.days, today());
+  const practisedToday = progress.days.includes(today());
+  const times = Object.values(progress.lessons).reduce((sum, item) => sum + item.times, 0);
+  const next = LESSONS.find((item) => !progress.lessons[item.number]) || LESSONS[0];
+
   show(`
-    <section class="hero">
+    <section class="hero home">
+      <div class="sky" aria-hidden="true"><i class="sun"></i><i class="cloud c1"></i><i class="cloud c2"></i></div>
       <p class="kicker">英语练习</p>
       <h1>听得懂，<br>说得出</h1>
-      <p>每次几分钟。听外国人说话，用英语回答。</p>
-      <div class="hero-art">
-        ${person("#1f9d8b")}
-        <div class="bubble said" lang="en">Hi there!</div>
+      <p>${practisedToday ? "今天已经练过了，真棒！" : "每天几分钟：听外国人说话，用英语回答。"}</p>
+      <div class="duo" aria-hidden="true">
+        <div class="actor"><div class="pop ask" lang="en">Do you need a bag?</div>${person("#1f9d8b")}</div>
+        <div class="actor"><div class="pop reply" lang="en">No, thank you!</div>${learner("#ffc93c")}<div class="pop cheer">很好！</div></div>
       </div>
     </section>
     <section class="kit-band">
+      <div class="stats">
+        <div><b>${days}</b><span>连续练习（天）</span></div>
+        <div><b>${times}</b><span>一共练了（次）</span></div>
+      </div>
       <h2>选一课</h2>
+      <p class="sub">点一课开始。每课大约 5 分钟。</p>
       <ul class="lessons">
-        ${LESSONS.map((item, i) => `
+        ${LESSONS.map((item, i) => {
+          const done = progress.lessons[item.number];
+          return `
           <li>
             <button class="lesson" data-i="${i}" style="--scene:${item.colour}">
+              ${item === next ? `<span class="badge">下一课</span>` : ""}
               <span class="num">第 ${item.number} 课</span>
               <span class="name">${item.title}</span>
               <span class="zh">${item.summary}</span>
+              <span class="status">${done ? `练过 ${done.times} 次 · 最好 ${done.best} / ${done.of}` : "还没练过"}</span>
             </button>
-          </li>`).join("")}
+          </li>`;
+        }).join("")}
       </ul>
       ${browserWarning}
+      <button id="miccheck" class="secondary">话筒不能用？点这里测试</button>
     </section>
   `);
   app.querySelectorAll(".lesson").forEach((button) => {
     button.addEventListener("click", () => introScreen(LESSONS[Number(button.dataset.i)]));
   });
+  on("miccheck", () => micCheckScreen(homeScreen));
 }
 
+// ---------- lesson intro ----------
+
 function introScreen(chosen) {
+  const count = chosen.pick || chosen.drills.length;
   show(`
     <section class="hero" style="background:${chosen.colour}">
       <button id="home" class="tool small">首页</button>
@@ -162,25 +134,30 @@ function introScreen(chosen) {
       <h1>${chosen.title}</h1>
       <p>${chosen.intro}</p>
       <button id="intro-audio" class="tool">${ICON.play}听中文说明</button>
-      <div class="hero-art">
-        ${person(chosen.colour === "#1f9d8b" ? "#ff5a3c" : "#1f9d8b")}
-        <div class="bubble said" lang="en">${chosen.sample}</div>
-      </div>
     </section>
     <section class="kit-band">
-      <h2>${chosen.number === 0 ? "救命的几句话" : "这一课要说的话"}</h2>
-      <p class="sub">点一下，听发音</p>
+      <div class="how">
+        <h2>怎么练</h2>
+        <ol>
+          <li><b>听</b>对方说一句英语。一共 ${count} 句。</li>
+          <li><b>说</b>按红色的话筒，用英语回答。</li>
+          <li><b>听不懂？</b>按「看文字」看英文和中文，或者直接说 <span lang="en">Sorry?</span></li>
+          <li><b>下一句</b>答完了，按「下一句」。</li>
+        </ol>
+      </div>
+      <h2>${chosen.number === 0 ? "先学会这几句话" : "这一课要说的话"}</h2>
+      <p class="sub">点一下，听发音。</p>
       ${phraseButtons(chosen.teach)}
       ${browserWarning}
       ${chosen.slowFirst
-        ? `<button id="go-gentle" class="primary">开始（慢速）</button>
-           <button id="go" class="secondary">真实速度</button>`
+        ? `<button id="go-gentle" class="primary">开始（慢速，第一次推荐）</button>
+           <button id="go" class="secondary">开始（真实速度）</button>`
         : `<button id="go" class="primary">开始练习</button>`}
     </section>
   `);
   wirePhraseButtons(chosen.teach);
   on("home", homeScreen);
-  on("intro-audio", () => speak(chosen.intro + "准备好了，就按开始。", 1, "zh-CN"));
+  on("intro-audio", () => speak(chosen.intro + "先听，再按话筒用英语回答。听不懂，就按看文字。准备好了，就按开始。", 1, "zh-CN"));
   on("go", () => startLesson(chosen, REAL_SPEED));
   if (chosen.slowFirst) on("go-gentle", () => startLesson(chosen, GENTLE_SPEED));
 }
@@ -196,18 +173,19 @@ function startLesson(chosen, chosenSpeed) {
   drillScreen();
 }
 
+// ---------- one drill ----------
+
 function drillScreen() {
   const item = drills[index];
   const scene = item.scene || lesson.scene;
   const colour = SCENE_COLOURS[scene] || "#1f9d8b";
-  show(`
+  let answered = false;
+  const myScreen = show(`
     <section class="stage" style="--scene:${colour}">
       <div class="top">
         <button id="home" class="tool small">首页</button>
         <p class="scene">${scene}</p>
-        <div class="dots" aria-label="第 ${index + 1} 句，共 ${drills.length} 句">
-          ${drills.map((_, i) => `<i class="${i === index ? "now" : answeredDrills.has(i) ? "done" : ""}"></i>`).join("")}
-        </div>
+        <p class="count">第 ${index + 1} 句 / 共 ${drills.length} 句</p>
       </div>
       <div class="stranger" id="stranger">
         ${person(colour === "#1f9d8b" ? "#ff5a3c" : "#1f9d8b")}
@@ -216,17 +194,17 @@ function drillScreen() {
       <div class="tools">
         <button id="replay" class="tool">${ICON.play}再听</button>
         <button id="slow" class="tool">${ICON.play}慢一点</button>
-        <button id="help" class="tool">中文意思</button>
+        <button id="help" class="tool">看文字</button>
       </div>
-      <p id="meaning" class="meaning" hidden></p>
+      <div id="text" class="textbox" hidden></div>
     </section>
     <section class="answer">
-      <p class="hint">${micWorks ? "对方说了一句话。听一听，然后用英语回答。" : "听一听，大声用英语回答，说完按下面的按钮。"}</p>
+      ${stepsHTML(["听", "说", "下一句"])}
       <button id="answer" class="mic">${ICON.mic}<span id="answer-label">${micWorks ? "按一下，回答" : "我说完了"}</span></button>
       <div id="feedback" class="feedback" aria-live="polite"></div>
       <div class="nav">
         <button id="prev" class="secondary">← 上一句</button>
-        <button id="next" class="secondary">${index === drills.length - 1 ? "完成" : "下一句 →"}</button>
+        <button id="next" class="secondary">${index === drills.length - 1 ? "完成 →" : "下一句 →"}</button>
       </div>
     </section>
   `);
@@ -236,6 +214,20 @@ function drillScreen() {
   const feedback = document.getElementById("feedback");
   const nextButton = document.getElementById("next");
   const bubble = document.getElementById("bubble");
+  const textBox = document.getElementById("text");
+  const stillHere = () => currentScreen() === myScreen;
+
+  const yourTurn = micWorks
+    ? "轮到你了：按红色话筒，用英语回答。听不懂就按「看文字」，或者说 Sorry?"
+    : "轮到你了：大声用英语回答，说完按「我说完了」。听不懂就按「看文字」。";
+
+  // The stranger talks (step 1); when the voice stops, it's the learner's turn (step 2).
+  function strangerTalks(rate) {
+    setStep(1, "听：对方在跟你说话……");
+    strangerSays(item.en, rate).then((latest) => {
+      if (latest && stillHere() && !answered) setStep(2, yourTurn);
+    });
+  }
 
   function micState(state, label) {
     answerButton.className = "mic " + state;
@@ -243,37 +235,39 @@ function drillScreen() {
     answerLabel.textContent = label;
   }
 
-  on("home", homeScreen);
-  on("replay", () => strangerSays(item.en, speed));
-  on("slow", () => strangerSays(item.en, SLOW));
-  on("help", () => {
-    const meaning = document.getElementById("meaning");
-    meaning.textContent = "意思是：" + item.zh;
-    meaning.hidden = false;
-    speak(item.zh, 1, "zh-CN");
-  });
-  on("next", nextDrill);
-  on("prev", previousDrill);
-
-  // No speech recognition (or no mic): the learner said it out loud; show a good answer to compare with.
-  function selfCheck() {
+  function finished(message) {
+    answered = true;
     answeredDrills.add(index);
-    nextButton.className = "primary";
+    nextButton.className = "primary"; // done here: make "next" the obvious tap
     feedback.className = "feedback good";
-    feedback.replaceChildren();
+    setStep(3, message);
+  }
+
+  function revealLine() {
     bubble.textContent = item.en;
     bubble.lang = "en";
     bubble.classList.add("said");
-    const best = phraseById[item.best];
-    const hear = document.createElement("button");
-    hear.className = "tool";
-    hear.innerHTML = ICON.play + "听这句";
-    hear.addEventListener("click", () => speak(best.en, GENTLE_SPEED));
-    const phrase = line(best.en, "en");
-    phrase.lang = "en";
-    feedback.append(line("开口说了，很好！", "big"), line("可以这样说："), phrase, line(best.zh), hear,
-      line("对方说的是：" + item.en + "（" + item.zh + "）"));
   }
+
+  // No speech recognition (or no mic): the learner said it out loud; show a good answer to compare with.
+  function selfCheck() {
+    feedback.replaceChildren();
+    revealLine();
+    const best = phraseById[item.best];
+    feedback.append(
+      line("开口说了，很好！可以这样说：", "big"),
+      english(best.en), line(best.zh), playButton("听这句", best.en, GENTLE_SPEED),
+      line("对方说的是：" + item.en + "（" + item.zh + "）"),
+    );
+    finished("做得好！按「下一句」继续。");
+  }
+
+  on("home", homeScreen);
+  on("replay", () => strangerTalks(speed));
+  on("slow", () => strangerTalks(SLOW));
+  on("help", () => showText(textBox, item.en, item.zh));
+  on("next", nextDrill);
+  on("prev", previousDrill);
 
   answerButton.addEventListener("click", async () => {
     if (!micWorks) {
@@ -281,59 +275,56 @@ function drillScreen() {
       return;
     }
     micState("waiting", "准备中…");
+    setStep(2, "话筒准备中，请稍等……");
     feedback.className = "feedback";
     feedback.replaceChildren();
     let guesses;
     try {
-      guesses = await listen({ onStart: () => micState("listening", "请说！") });
+      guesses = await listen({
+        onStart: () => {
+          micState("listening", "请说！");
+          setStep(2, "现在请说英语！说完停一下就好。");
+        },
+      });
     } catch (error) {
+      if (!stillHere()) return;
       micState("", "按一下，回答");
-      const skip = document.createElement("button");
-      skip.className = "tool";
-      skip.textContent = "不用话筒，自己说";
-      skip.addEventListener("click", selfCheck);
-      feedback.append(line(listenErrorMessage(error), "warn"), skip);
+      setStep(2, "话筒出了问题。看下面的说明，或者不用话筒继续练。");
+      micTrouble(error, feedback, selfCheck);
       return;
     }
+    if (!stillHere()) return;
     micState("", "再说一次");
 
     const { result, said, slow } = grade(item, guesses, phrases);
     if (result === "silent") {
-      feedback.append(line("没听到声音。请按话筒，再说一次。", "big"));
+      setStep(2, "没听到声音。按红色话筒，再说一次。离手机近一点。");
       return;
-    }
-
-    if (result === "good" || result === "ask_again") {
-      answeredDrills.add(index);
-      nextButton.className = "primary"; // done here: make "next" the obvious tap
-      feedback.className = "feedback good";
     }
     if (result === "good") {
       const usedId = said.find((id) => item.good.includes(id));
-      bubble.textContent = item.en; // now that the learner answered, show what the stranger said
-      bubble.lang = "en";
-      bubble.classList.add("said");
+      revealLine(); // now that the learner answered, show what the stranger said
       feedback.append(
         line("很好！你说的是：" + phraseById[usedId].en, "big"),
         line("对方说的是：" + item.en + "（" + item.zh + "）"),
       );
+      finished("答对了！按「下一句」继续。");
     } else if (result === "ask_again") {
-      feedback.append(line("很好！听不懂就这样说。", "big"), line("你听，对方再说一遍。"));
+      feedback.append(line("很好！听不懂就这样说。", "big"), line("对方会再说一遍。听完再回答，或者按「下一句」。"));
+      finished("很好！对方再说一遍。");
       strangerSays(item.en, slow ? SLOW : speed);
     } else {
       const best = phraseById[item.best];
-      const hear = document.createElement("button");
-      hear.className = "tool";
-      hear.innerHTML = ICON.play + "听这句";
-      hear.addEventListener("click", () => speak(best.en, GENTLE_SPEED));
-      const phrase = line(best.en, "en");
-      phrase.lang = "en";
-      feedback.append(line("没关系。可以这样说："), phrase, line(best.zh), hear);
+      feedback.append(
+        line("没关系。可以这样说：", "big"),
+        english(best.en), line(best.zh), playButton("听这句", best.en, GENTLE_SPEED),
+      );
+      setStep(2, "再试一次：按红色话筒，说上面这句。也可以按「下一句」跳过。");
     }
-    feedback.append(line("听到：" + guesses[0], "heard"));
+    feedback.append(line("听到你说：" + guesses[0], "heard"));
   });
 
-  strangerSays(item.en, speed); // runs inside the tap that opened this screen, so phones and tablets allow the sound
+  strangerTalks(speed); // runs inside the tap that opened this screen, so phones and tablets allow the sound
 }
 
 function previousDrill() {
@@ -350,24 +341,31 @@ function nextDrill() {
   else doneScreen();
 }
 
+// ---------- lesson done ----------
+
 function doneScreen() {
+  saveLessonDone(lesson.number, answeredDrills.size, drills.length);
   const gentle = speed < REAL_SPEED;
   const canTalk = Boolean(lesson.talk && talkApi()); // AI conversation set up for this lesson and device
+  const nextStep = canTalk
+    ? "下一步：试试「真实对话」，和 AI " + lesson.talkRole + "聊一聊。"
+    : gentle ? "下一步：用真实速度再练一次。" : "明天再来练一次，会越来越熟！";
   show(`
     <section class="done" style="background:${lesson.colour}">
       ${ICON.star}
-      <h1>完成了！</h1>
+      <h1>这一课练完了！</h1>
       <p class="score">${answeredDrills.size}<small> / ${drills.length}</small></p>
-      <p>今天开口回答了 ${answeredDrills.size} 句。${gentle ? "下一步：用真实速度再练一次。" : "明天再来！"}</p>
+      <p>你开口回答了 ${answeredDrills.size} 句。</p>
+      <p class="next-step">${nextStep}</p>
       ${canTalk
         ? `<div class="talk-offer">
              <p class="big">最后一关：真实对话</p>
-             <p>AI 扮演${lesson.talkRole}，每次说的都不一样，就像真的一样。</p>
+             <p>AI 扮演${lesson.talkRole}，每次说的都不一样，就像真的一样。你听他说，然后用英语回答。</p>
              <button id="talk" class="primary">开始对话</button>
            </div>`
         : ""}
       ${gentle
-        ? `<button id="faster" class="${canTalk ? "secondary" : "primary"}">真实速度再练一次</button>
+        ? `<button id="faster" class="${canTalk ? "secondary" : "primary"}">用真实速度再练一次</button>
            <button id="again" class="secondary">慢速再练一次</button>`
         : `<button id="again" class="${canTalk ? "secondary" : "primary"}">再练一次</button>`}
       <button id="home" class="secondary">回到首页</button>
@@ -379,18 +377,20 @@ function doneScreen() {
   on("home", homeScreen);
 }
 
-// The AI conversation: the server's model plays the other person; she answers out loud.
-// Without speech recognition she taps one of the lesson's phrases instead.
+// ---------- AI conversation ----------
+
+// The server's model plays the other person; the learner answers out loud.
+// Without speech recognition they tap one of the lesson's phrases instead.
 function talkScreen() {
-  const myScreen = screenCount + 1; // the number show() is about to give this screen
   const scene = lesson.scene;
   const colour = SCENE_COLOURS[scene] || "#1f9d8b";
   const sayable = [...lesson.phrases, ...KIT];
+  const role = lesson.talkRole;
   let talkId = null;
   let last = null; // what the AI said last: { en, zh, end }
 
   unlockSpeech(); // we're inside a tap now; the AI's voice will play later, after the server answers
-  show(`
+  const myScreen = show(`
     <section class="stage" style="--scene:${colour}">
       <div class="top">
         <button id="home" class="tool small">首页</button>
@@ -403,16 +403,15 @@ function talkScreen() {
       <div class="tools">
         <button id="replay" class="tool">${ICON.play}再听</button>
         <button id="slow" class="tool">${ICON.play}慢一点</button>
-        <button id="help" class="tool">中文意思</button>
+        <button id="help" class="tool">看文字</button>
       </div>
-      <p id="meaning" class="meaning" hidden></p>
+      <div id="text" class="textbox" hidden></div>
     </section>
     <section class="answer">
-      <p class="hint">AI 扮演${lesson.talkRole}，每次说的都不一样。听一听，用英语回答。</p>
+      ${stepsHTML(["听", "说", "等回复"])}
       ${micWorks
         ? `<button id="answer" class="mic waiting" disabled>${ICON.mic}<span id="answer-label">等一下…</span></button>`
-        : `<p class="hint">点一句话来回答：</p>
-           <div class="chips">${sayable.map((phrase) => `<button class="chip" lang="en" data-en="${phrase.en}">${phrase.en}</button>`).join("")}</div>`}
+        : `<div class="chips" id="chips"></div>`}
       <div id="status" class="feedback" aria-live="polite"></div>
       <button id="finish" class="primary" hidden>看看我说得怎么样</button>
       <ol id="log" class="log" aria-label="对话记录"></ol>
@@ -424,14 +423,12 @@ function talkScreen() {
   const status = document.getElementById("status");
   const log = document.getElementById("log");
   const finish = document.getElementById("finish");
-  const meaning = document.getElementById("meaning");
-  const stillHere = () => screenCount === myScreen;
+  const textBox = document.getElementById("text");
+  const stillHere = () => currentScreen() === myScreen;
+  const yourTurn = micWorks
+    ? "轮到你了：按红色话筒，用英语回答。听不懂就按「看文字」，或者说 Sorry?"
+    : "轮到你了：点一句英语来回答。听不懂就按「看文字」。";
 
-  function setStatus(text, className = "big") {
-    status.className = "feedback";
-    status.replaceChildren();
-    if (text) status.append(line(text, className));
-  }
   function micState(state, label) {
     if (!answerButton) return;
     answerButton.className = "mic " + state;
@@ -445,12 +442,18 @@ function talkScreen() {
     item.textContent = text;
     log.prepend(item); // newest first, right under the buttons
   }
+  function aiTalks(rate) {
+    setStep(1, "听：" + role + "在跟你说话……");
+    strangerSays(last.en, rate).then((ended) => {
+      if (!ended || !stillHere()) return;
+      setStep(last.end ? 4 : 2, last.end ? "对话结束！按「看看我说得怎么样」。" : yourTurn);
+    });
+  }
   function hear(reply) {
     if (!stillHere()) return;
     last = reply;
-    meaning.hidden = true;
-    setStatus("");
-    strangerSays(reply.en, REAL_SPEED);
+    textBox.hidden = true;
+    status.replaceChildren();
     if (reply.end) {
       addLog("them", reply.en);
       micState("waiting", "对话结束");
@@ -458,64 +461,91 @@ function talkScreen() {
     } else {
       micState("", "按一下，回答");
     }
+    aiTalks(REAL_SPEED);
   }
   async function send(said) {
     if (!last || last.end) return;
     addLog("them", last.en);
     addLog("me", said);
     micState("waiting", "等一下…");
+    setStep(3, "等一下：" + role + "在想怎么回答你……");
     try {
       hear(await sayToTalk(talkId, said));
     } catch (error) {
       if (!stillHere()) return;
-      setStatus(talkErrorMessage(error), "warn");
+      status.replaceChildren(line(talkErrorMessage(error), "warn"));
       micState("", "按一下，回答");
+      setStep(2, "没连上。再按话筒说一次试试。");
     }
   }
 
   on("home", homeScreen);
-  on("replay", () => last && strangerSays(last.en, REAL_SPEED));
-  on("slow", () => last && strangerSays(last.en, SLOW));
-  on("help", () => {
-    if (!last) return;
-    meaning.textContent = "意思是：" + (last.zh || "（没有翻译）");
-    meaning.hidden = false;
-    if (last.zh) speak(last.zh, 1, "zh-CN");
-  });
+  on("replay", () => last && aiTalks(REAL_SPEED));
+  on("slow", () => last && aiTalks(SLOW));
+  on("help", () => last && showText(textBox, last.en, last.zh));
   on("finish", () => talkFeedbackScreen(talkId));
-  app.querySelectorAll(".chip").forEach((chip) => chip.addEventListener("click", () => send(chip.dataset.en)));
+  // Answer by tapping a phrase: for browsers that can't listen, or when the mic fails.
+  function phraseChips(container) {
+    container.replaceChildren(...sayable.map((phrase) => {
+      const chip = document.createElement("button");
+      chip.className = "chip";
+      chip.lang = "en";
+      chip.textContent = phrase.en;
+      chip.addEventListener("click", () => send(phrase.en));
+      return chip;
+    }));
+  }
+  const chips = document.getElementById("chips");
+  if (chips) phraseChips(chips);
 
   answerButton?.addEventListener("click", async () => {
     micState("waiting", "准备中…");
-    setStatus("");
+    setStep(2, "话筒准备中，请稍等……");
+    status.replaceChildren();
     let guesses;
     try {
-      guesses = await listen({ onStart: () => micState("listening", "请说！") });
+      guesses = await listen({
+        onStart: () => {
+          micState("listening", "请说！");
+          setStep(2, "现在请说英语！说完停一下就好。");
+        },
+      });
     } catch (error) {
-      setStatus(listenErrorMessage(error), "warn");
+      if (!stillHere()) return;
       micState("", "按一下，回答");
+      setStep(2, "话筒出了问题。看下面的说明。");
+      micTrouble(error, status, () => {
+        const box = document.createElement("div");
+        box.className = "chips";
+        phraseChips(box);
+        status.replaceChildren(line("点一句英语来回答：", "big"), box);
+      });
       return;
     }
     if (!stillHere()) return;
     if (guesses.length === 0) {
-      setStatus("没听到声音。请按话筒，再说一次。");
+      setStep(2, "没听到声音。按红色话筒，再说一次。离手机近一点。");
       micState("", "按一下，回答");
       return;
     }
     send(guesses[0]);
   });
 
-  setStatus("正在叫" + lesson.talkRole + "……第一次可能要等一分钟。");
+  setStep(1, "正在叫" + role + "……第一次可能要等一分钟。");
   startTalk(lesson.talk)
     .then((reply) => {
       talkId = reply.id;
       hear(reply);
     })
-    .catch((error) => stillHere() && setStatus(talkErrorMessage(error), "warn"));
+    .catch((error) => {
+      if (!stillHere()) return;
+      status.replaceChildren(line(talkErrorMessage(error), "warn"));
+      setStep(1, "现在连不上。可以先回到首页，过一会儿再试。");
+    });
 }
 
 async function talkFeedbackScreen(talkId) {
-  show(`
+  const myScreen = show(`
     <section class="done" style="background:${lesson.colour}">
       ${ICON.star}
       <h1>聊完了！</h1>
@@ -526,27 +556,21 @@ async function talkFeedbackScreen(talkId) {
   `);
   on("again", talkScreen);
   on("home", homeScreen);
-  const myScreen = screenCount;
   const result = document.getElementById("result");
   try {
     const feedback = await talkFeedback(talkId);
-    if (screenCount !== myScreen) return;
+    if (currentScreen() !== myScreen) return;
     const box = document.createElement("div");
     box.className = "tip-card";
     box.append(line("你开口说了 " + feedback.turns + " 句", "big"));
     if (feedback.good) box.append(line(feedback.good));
     if (feedback.tip_en) {
-      const tip = line(feedback.tip_en, "en");
-      tip.lang = "en";
-      const hear = document.createElement("button");
-      hear.className = "tool";
-      hear.innerHTML = ICON.play + "听这句";
-      hear.addEventListener("click", () => speak(feedback.tip_en, GENTLE_SPEED));
-      box.append(line("下次可以这样说："), tip, line(feedback.tip_zh), hear);
+      box.append(line("下次可以这样说："), english(feedback.tip_en), line(feedback.tip_zh),
+        playButton("听这句", feedback.tip_en, GENTLE_SPEED));
     }
     result.replaceChildren(box);
   } catch (error) {
-    if (screenCount === myScreen) result.replaceChildren(line(talkErrorMessage(error)));
+    if (currentScreen() === myScreen) result.replaceChildren(line(talkErrorMessage(error)));
   }
 }
 
