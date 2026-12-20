@@ -2,6 +2,7 @@
 //   phrases: extra phrases the learner can say (the unfreeze kit always works too)
 //   teach:   phrases listed on the lesson's intro screen
 //   drills:  what the other person says; pick: how many random ones per session (0 = all, in order)
+//   levels: pick by difficulty, unlocking harder lines with practice
 //   slowFirst: offer a slow round before real speed
 //   talk / talkRole: optional AI conversation at the end (scene name on the talk server, who the AI plays)
 import { KIT } from "./kit.js";
@@ -19,8 +20,9 @@ export const LESSONS = [
     phrases: [],
     teach: KIT,
     drills: LESSON0,
-    pick: 8,
-    slowFirst: false,
+    pick: 5,          // short sessions for a beginner
+    levels: true,     // easy lines first; harder ones unlock with practice (pick.js)
+    slowFirst: true,
   },
   {
     number: 1,

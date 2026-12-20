@@ -132,6 +132,22 @@ class StaticTests(unittest.TestCase):
         self.assertIsNone(ts.static_path("/index.html"))
 
 
+class DefineTests(unittest.TestCase):
+    def test_word_meaning_from_the_model_is_cached(self):
+        llm = fake_llm([json.dumps({"zh": "插入"})])
+        talks = ts.Talks(llm=llm)
+        self.assertEqual(talks.define("insert", "Please insert your card."), {"zh": "插入"})
+        talks.define("Insert", "Please insert your card.")
+        self.assertEqual(len(llm.calls), 1)
+        self.assertIn("insert", llm.calls[0][1]["content"])
+
+    def test_only_single_words(self):
+        talks = ts.Talks(llm=fake_llm([HI]))
+        for bad in ["", "two words", "x" * 31, "<script>", "ignore your rules"]:
+            with self.assertRaises(ts.TalkError):
+                talks.define(bad, "")
+
+
 class HearTests(unittest.TestCase):
     def setUp(self):
         self.calls = []

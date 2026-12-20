@@ -2,7 +2,7 @@ import { words, matchKit } from "./match.js";
 import { KIT } from "./kit.js";
 import { LESSON0 } from "./lesson0.js";
 import { grade } from "./grade.js";
-import { pickRandom } from "./pick.js";
+import { pickRandom, pickByLevel, maxLevelFor } from "./pick.js";
 import { LESSONS } from "./lessons.js";
 import { withLessonDone, withUnclearWords, streak, today } from "./progress.js";
 import { unclearWords } from "./clarity.js";
@@ -112,6 +112,15 @@ test("clarity: words a stranger missed", () => equal(unclearWords("Card, please.
 test("clarity: nothing missed when both agree", () => equal(unclearWords("No, thank you.", "no thank you"), []));
 test("clarity: filler words don't count", () => equal(unclearWords("Uh, the card.", "card"), []));
 test("clarity: stranger heard nothing", () => equal(unclearWords("Sorry?", ""), ["sorry"]));
+
+test("levels: beginners start with level 1 only", () => equal([0, 1, 2, 4, 5, 20].map(maxLevelFor), [1, 1, 2, 2, 3, 3]));
+test("levels: picks only lines at or below the level", () => {
+  const list = [{ level: 1 }, { level: 2 }, { level: 3 }, {}];
+  equal(pickByLevel(list, 10, 2).every((item) => (item.level || 1) <= 2), true);
+  equal(pickByLevel(list, 10, 2).length, 3);
+});
+test("levels: lesson 0 has enough easy lines for a session", () =>
+  equal(LESSON0.filter((item) => item.level === 1).length >= LESSONS[0].pick, true));
 
 const failed = results.filter((r) => !r.ok);
 document.getElementById("summary").textContent =

@@ -95,6 +95,21 @@ with sync_playwright() as p:
     text = page.text_content("#text")
     check("Hi there" in text and "你好" in text, "看文字 shows English and Chinese: " + text)
     page.screenshot(path=f"{OUT}/2a-drill-text.png", full_page=True)
+    page.click("#text .w >> text=there")
+    check(page.is_visible(".sheet") and page.text_content(".sheet-word") == "there" and "那里" in page.text_content(".sheet-zh"),
+          "tap a word: sheet shows it with its Chinese meaning: " + page.text_content(".sheet-zh"))
+    page.screenshot(path=f"{OUT}/2b-word-sheet.png")
+    # A word not in the dictionary is looked up by the AI (mocked here so it works when the AI rests)
+    page.route("**/talk/define", lambda route: route.fulfill(status=200, content_type="application/json", body='{"zh": "斑马"}'))
+    page.click(".sheet-close")
+    page.evaluate("() => { const b = document.createElement('button'); b.className = 'w'; b.textContent = 'zebra'; document.getElementById('text').append(b); }")
+    page.click("#text .w >> text=zebra")
+    page.wait_for_function("document.querySelector('.sheet-zh').textContent === '斑马'", timeout=5000)
+    check(True, "tap an unknown word: meaning looked up")
+    page.click(".sheet-close")
+    page.click("#hint")
+    check(page.locator(".hint-row").count() >= 2, "不知道说什么？ shows answers to choose from: " + str(page.locator(".hint-row").count()))
+    page.screenshot(path=f"{OUT}/2c-hint.png", full_page=True)
     answers = ["good thanks", "yes", "no I don't", "no", "okay", "card please", "okay", "yes", "thank you you too"]
     for i, answer in enumerate(answers):
         say(page, answer)
@@ -142,6 +157,23 @@ with sync_playwright() as p:
         print("SKIP AI conversation (AI resting)")
 
     check(not errors, "no page errors: " + "; ".join(errors))
+
+    # 2b. Lesson 0 for a beginner: 5 lines, slow round offered, only easy (level 1) lines at first
+    page = browser.new_page(viewport={"width": 390, "height": 844})
+    page.add_init_script(FAKE_SPEECH)
+    page.goto(APP + "/")
+    page.click(".lesson[data-i='0']")
+    check(page.is_visible("#go-gentle") and "一共 5 句" in page.text_content(".how"), "lesson 0: 5 lines, slow start offered")
+    page.screenshot(path=f"{OUT}/2d-lesson0-intro.png", full_page=True)
+    page.click("#go-gentle")
+    import re as _re
+    easy = _re.findall(r'en: "([^"]+)"[^}]*level: 1', open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "js", "lesson0.js")).read())
+    seen = []
+    for _ in range(5):
+        page.click("#help")
+        seen.append(page.text_content("#text .en"))
+        page.click("#next")
+    check(len(seen) == 5 and all(line in easy for line in seen), "lesson 0 first session: only easy lines: " + " | ".join(seen))
 
     # 3. A browser that can neither recognise nor record: drills self-check, AI talk uses phrase buttons
     page = browser.new_page(viewport={"width": 390, "height": 844})

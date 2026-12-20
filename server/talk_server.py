@@ -48,6 +48,7 @@ class Config:
     max_audio_bytes = 2_000_000   # one short spoken answer is ~50-200 KB
     max_hint_chars = 400
     max_hears_per_day = 1500
+    max_defines_per_day = 400
     conversation_ttl_s = 3600
     # Optional: also serve the app itself from this folder, so app and AI share one address
     # (behind a login, the login cookie then works in every browser). Empty = API only.
@@ -134,6 +135,12 @@ Answer only with JSON:
  "tip_en": "ONLY the English sentence itself, short and natural, that they could say next time (e.g. \"I don't have one.\"), no quotes, no \"You can say\"",
  "tip_zh": "one short sentence in Chinese: in what moment of the conversation to say it, and what it means there (not a word-by-word translation)"}
 Only use what the learner actually said in the conversation; don't invent mistakes."""
+
+
+DEFINE_PROMPT = """You explain English words to a Chinese-speaking beginner.
+Give the meaning of the word as it is used in the sentence, in simplified Chinese, at most 12 characters.
+If it's part of a common phrase in that sentence, you may add the phrase meaning in brackets.
+Answer only with JSON: {"zh": "..."}"""
 
 
 def parse_reply(text):
@@ -282,12 +289,14 @@ class Talks:
         self.day = None
         self.started_today = 0
         self.heard_today = 0
+        self.defined_today = 0
+        self.definitions = {}  # (word, sentence) -> meaning; words repeat a lot
         self.lock = threading.Lock()
 
     def _new_day_check(self):
         today = time.strftime("%Y-%m-%d", time.localtime(self.clock()))
         if today != self.day:
-            self.day, self.started_today, self.heard_today = today, 0, 0
+            self.day, self.started_today, self.heard_today, self.defined_today = today, 0, 0, 0
 
     def _forget_old(self):
         now = self.clock()
@@ -370,6 +379,35 @@ class Talks:
         if not heard:
             return {"heard": ""}
         return {"heard": heard, **self.say(cid, heard)}
+
+    def define(self, word, sentence=""):
+        """Chinese meaning of one English word in its sentence (for words not in the app's dictionary)."""
+        word = str(word or "").strip()
+        sentence = " ".join(str(sentence or "").split())[:200]
+        if not re.fullmatch(r"[A-Za-z]+(['’][A-Za-z]+)?", word) or len(word) > 30:
+            raise TalkError(400, "not a word")
+        key = (word.lower(), sentence)
+        with self.lock:
+            if key in self.definitions:
+                return {"zh": self.definitions[key]}
+            self._new_day_check()
+            if self.defined_today >= Config.max_defines_per_day:
+                raise TalkError(429, "daily limit reached")
+            self.defined_today += 1
+        messages = [
+            {"role": "system", "content": DEFINE_PROMPT},
+            {"role": "user", "content": json.dumps({"word": word, "sentence": sentence}, ensure_ascii=False)},
+        ]
+        match = re.search(r"\{.*\}", self.llm(messages, 60), re.S)
+        try:
+            zh = str(json.loads(match.group(0)).get("zh", "")).strip()[:40] if match else ""
+        except json.JSONDecodeError:
+            zh = ""
+        with self.lock:
+            if len(self.definitions) > 2000:
+                self.definitions.clear()
+            self.definitions[key] = zh
+        return {"zh": zh}
 
     def transcript(self, cid):
         lines = []
@@ -474,6 +512,8 @@ class Handler(BaseHTTPRequestHandler):
                 result = TALKS.say(data.get("id"), data.get("said"))
             elif self.path == "/talk/feedback":
                 result = TALKS.feedback(data.get("id"))
+            elif self.path == "/talk/define":
+                result = TALKS.define(data.get("word"), data.get("sentence"))
             else:
                 raise TalkError(404, "not found")
             self._send(200, result)

@@ -9,13 +9,13 @@ import { recordAnswer } from "./record.js";
 import { KIT } from "./kit.js";
 import { LESSONS } from "./lessons.js";
 import { grade } from "./grade.js";
-import { pickRandom } from "./pick.js";
+import { pickRandom, pickByLevel, maxLevelFor } from "./pick.js";
 import { loadProgress, saveLessonDone, saveUnclearWords, streak, today } from "./progress.js";
 import { unclearWords } from "./clarity.js";
 import { micCheckScreen } from "./miccheck.js";
 import {
   app, SCENE_COLOURS, ICON, person, learner, show, currentScreen, on, line, english,
-  playButton, strangerSays, showText, stepsHTML, setStep,
+  playButton, strangerSays, showText, stepsHTML, setStep, wordify,
 } from "./ui.js";
 
 const REAL_SPEED = 1;
@@ -39,24 +39,22 @@ const browserWarning = () => micWorks()
   ? ""
   : `<p class="note">这个浏览器听不到你说话，但一样可以练：大声说出来，然后自己对答案。</p>`;
 
-// A list of phrases, each a big button that plays it.
+// A list of phrases: ▶ plays the whole phrase; each word can be tapped on its own.
 function phraseButtons(list) {
   return `
     <ul class="kit">
       ${list.map((phrase) => `
-        <li>
-          <button class="say" data-id="${phrase.id}">
-            <span class="icon">${ICON.play}</span>
-            <span class="en" lang="en">${phrase.en}</span>
-            <span class="zh">${phrase.zh}</span>
-          </button>
+        <li class="say-row">
+          <button class="say-play" data-id="${phrase.id}" aria-label="听">${ICON.play}</button>
+          <span class="en" lang="en" data-words>${phrase.en}</span>
+          <span class="zh">${phrase.zh}</span>
         </li>`).join("")}
     </ul>`;
 }
 
 function wirePhraseButtons(list) {
   const byId = Object.fromEntries(list.map((phrase) => [phrase.id, phrase]));
-  app.querySelectorAll(".say").forEach((button) => {
+  app.querySelectorAll(".say-play").forEach((button) => {
     button.addEventListener("click", () => speak(byId[button.dataset.id].en, REAL_SPEED));
   });
 }
@@ -151,12 +149,14 @@ function introScreen(chosen) {
         <ol>
           <li><b>听</b>对方说一句英语。一共 ${count} 句。</li>
           <li><b>说</b>按红色的话筒，用英语回答。</li>
-          <li><b>听不懂？</b>按「看文字」看英文和中文，或者直接说 <span lang="en">Sorry?</span></li>
+          <li><b>听不懂？</b>按「看文字」看英文和中文，或者直接说 <span lang="en" data-words>Sorry?</span></li>
+          <li><b>不会说？</b>按「不知道说什么？」看看可以怎么回答。</li>
           <li><b>下一句</b>答完了，按「下一句」。</li>
+          <li><b>单词</b>英文单词都可以点，会读给你听，还有中文意思。</li>
         </ol>
       </div>
       <h2>${chosen.number === 0 ? "先学会这几句话" : "这一课要说的话"}</h2>
-      <p class="sub">点一下，听发音。</p>
+      <p class="sub">点 ▶ 听整句；点下面有虚线的单词，听单词、看中文意思。</p>
       ${phraseButtons(chosen.teach)}
       ${browserWarning()}
       ${chosen.slowFirst
@@ -176,7 +176,10 @@ function startLesson(chosen, chosenSpeed) {
   lesson = chosen;
   phrases = [...KIT, ...lesson.phrases];
   phraseById = Object.fromEntries(phrases.map((phrase) => [phrase.id, phrase]));
-  drills = lesson.pick ? pickRandom(lesson.drills, lesson.pick) : lesson.drills;
+  const practised = loadProgress().lessons[lesson.number]?.times || 0;
+  drills = !lesson.pick ? lesson.drills
+    : lesson.levels ? pickByLevel(lesson.drills, lesson.pick, maxLevelFor(practised))
+    : pickRandom(lesson.drills, lesson.pick);
   speed = chosenSpeed;
   index = 0;
   answeredDrills.clear();
@@ -211,6 +214,8 @@ function drillScreen() {
     <section class="answer">
       ${stepsHTML(["听", "说", "下一句"])}
       <button id="answer" class="mic">${ICON.mic}<span id="answer-label">${micWorks() ? "按一下，回答" : "我说完了"}</span></button>
+      <button id="hint" class="link">不知道说什么？点这里看看</button>
+      <div id="hintbox" class="hintbox" hidden></div>
       <div id="feedback" class="feedback" aria-live="polite"></div>
       <div class="nav">
         <button id="prev" class="secondary">← 上一句</button>
@@ -254,7 +259,7 @@ function drillScreen() {
   }
 
   function revealLine() {
-    bubble.textContent = item.en;
+    bubble.replaceChildren(wordify(item.en));
     bubble.lang = "en";
     bubble.classList.add("said");
   }
@@ -293,6 +298,21 @@ function drillScreen() {
   on("replay", () => strangerTalks(speed));
   on("slow", () => strangerTalks(SLOW));
   on("help", () => showText(textBox, item.en, item.zh));
+  // Recall from zero is hard for a beginner: offer a few fitting answers to listen to, then say.
+  on("hint", () => {
+    const hintBox = document.getElementById("hintbox");
+    const ids = [...new Set([item.best, ...item.good, "sorry"])].slice(0, 3);
+    hintBox.replaceChildren(line("可以这样回答（点 ▶ 听一听，然后按话筒说）：", "big"));
+    for (const id of ids) {
+      const phrase = phraseById[id];
+      const row = document.createElement("div");
+      row.className = "hint-row";
+      row.append(playButton("", phrase.en, GENTLE_SPEED), english(phrase.en), line(phrase.zh, "zh"));
+      hintBox.append(row);
+    }
+    hintBox.hidden = false;
+    document.getElementById("hint").hidden = true;
+  });
   on("next", nextDrill);
   on("prev", previousDrill);
 
@@ -508,7 +528,7 @@ function talkScreen() {
     const item = document.createElement("li");
     item.className = who;
     item.lang = "en";
-    item.textContent = text;
+    item.append(wordify(text));
     log.prepend(item); // newest first, right under the buttons
   }
   function aiTalks(rate) {

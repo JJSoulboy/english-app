@@ -1,5 +1,7 @@
 // Shared screen helpers: drawing characters, swapping screens, the step guide, small widgets.
 import { speak } from "./speech.js";
+import { meaning } from "./dict.js";
+import { defineWord } from "./talk.js";
 
 export const app = document.getElementById("app");
 
@@ -68,7 +70,9 @@ let screenCount = 0; // bumps on every screen change, so late replies for an old
 
 export function show(html) {
   screenCount++;
+  if (sheet) sheet.hidden = true;
   app.innerHTML = html;
+  wordifyAll(app);
   window.scrollTo(0, 0);
   return screenCount;
 }
@@ -80,12 +84,98 @@ export function on(id, handler) {
 }
 
 // A <p> whose text is set safely (heard speech and server text never go into innerHTML).
+// English words in it become tappable (see wordify), except in warnings.
 export function line(text, className = "") {
   const p = document.createElement("p");
-  p.textContent = text;
+  if (className.includes("warn")) p.textContent = text;
+  else p.append(wordify(text));
   p.className = className;
   return p;
 }
+
+// ---------- tap a word: hear it and see its Chinese meaning ----------
+
+// Text -> the same text with each English word as a small button (other text unchanged).
+export function wordify(text) {
+  const fragment = document.createDocumentFragment();
+  // A word plus the punctuation right after it ("today?") stay together, so a line never starts with "?".
+  for (const part of String(text).split(/([A-Za-z]+(?:['’][A-Za-z]+)?[^\sA-Za-z\u4e00-\u9fff]*)/)) {
+    if (!part) continue;
+    const match = part.match(/^([A-Za-z]+(?:['’][A-Za-z]+)?)(.*)$/);
+    if (!match) {
+      fragment.append(part);
+      continue;
+    }
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "w";
+    button.lang = "en";
+    button.textContent = match[1];
+    const together = document.createElement("span");
+    together.className = "nowrap";
+    together.append(button, match[2]);
+    fragment.append(together);
+  }
+  return fragment;
+}
+
+// Elements written in screen templates with data-words get tappable words too.
+export function wordifyAll(root) {
+  root.querySelectorAll("[data-words]").forEach((el) => el.replaceChildren(wordify(el.textContent)));
+}
+
+let sheet = null;
+let lookupTurn = 0;
+
+function wordSheet() {
+  if (sheet) return sheet;
+  sheet = document.createElement("div");
+  sheet.className = "sheet";
+  sheet.hidden = true;
+  sheet.innerHTML = `
+    <div class="sheet-card" role="dialog" aria-label="单词">
+      <p class="sheet-word" lang="en"></p>
+      <p class="sheet-zh"></p>
+      <div class="row">
+        <button class="tool sheet-play">${ICON.play}再听一遍</button>
+        <button class="tool sheet-close">关闭</button>
+      </div>
+    </div>`;
+  document.body.append(sheet);
+  sheet.addEventListener("click", (event) => {
+    if (event.target === sheet || event.target.closest(".sheet-close")) sheet.hidden = true;
+  });
+  sheet.querySelector(".sheet-play").addEventListener("click", () => speak(sheet.dataset.word, 0.8));
+  return sheet;
+}
+
+export async function showWord(word, sentence) {
+  const box = wordSheet();
+  const turn = ++lookupTurn;
+  box.dataset.word = word;
+  box.querySelector(".sheet-word").textContent = word;
+  const zh = box.querySelector(".sheet-zh");
+  box.hidden = false;
+  speak(word, 0.8);
+  const known = meaning(word);
+  if (known) {
+    zh.textContent = known;
+    return;
+  }
+  zh.textContent = "查询中……";
+  const found = await defineWord(word, sentence);
+  if (turn === lookupTurn) zh.textContent = found || "（暂时没有这个词的解释）";
+}
+
+// One listener for every word on every screen. Capture phase, so a tapped word never also
+// triggers the button or row around it.
+document.addEventListener("click", (event) => {
+  const word = event.target.closest?.(".w");
+  if (!word) return;
+  event.stopPropagation();
+  event.preventDefault();
+  showWord(word.textContent, word.parentElement?.textContent || "");
+}, true);
 
 export function english(text, className = "en") {
   const p = line(text, className);
@@ -118,7 +208,7 @@ export function strangerSays(text, rate) {
   });
 }
 
-// "看文字": the line in English and Chinese, for when listening alone isn't enough.
+// "看文字": the line in English and Chinese, for when listening alone isn't enough. Words are tappable.
 export function showText(box, en, zh) {
   box.replaceChildren(english(en, "en"), line(zh || "", "zh"));
   box.hidden = false;

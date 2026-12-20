@@ -88,6 +88,17 @@ export async function aiAvailable() {
   }
 }
 
+// A word that isn't in the app's dictionary: ask the AI what it means in this sentence.
+const definitions = new Map();
+export async function defineWord(word, sentence) {
+  if (!talkApi()) return "";
+  const key = word.toLowerCase() + "|" + sentence;
+  if (!definitions.has(key)) {
+    definitions.set(key, post("/talk/define", { word, sentence }, 30000).then((r) => r.zh || "").catch(() => ""));
+  }
+  return definitions.get(key);
+}
+
 export const AI_RESTING = "AI 现在在休息（它的电脑在忙或者关着）。课可以照常练，AI 对话稍后再试。";
 
 export function talkErrorMessage(error) {
