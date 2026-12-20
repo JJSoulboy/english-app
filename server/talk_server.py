@@ -105,6 +105,18 @@ SCENES = {
             "ask card or cash; ask if they want the receipt; say goodbye"
         ),
         "opening": "(The customer walks up to your register with a few groceries. Start the conversation.)",
+        # Good beginner answers for each step: the feedback picks its suggestions from these when one fits.
+        "answers": {
+            "How are you?": ["Good, thanks!", "Good, thanks. And you?"],
+            "Did you find everything (okay)?": ["Yes, I did.", "Yes, thanks."],
+            "Do you have a rewards card?": ["Yes, I do.", "No, I don't."],
+            "Do you need a bag?": ["Yes, please.", "No, thank you."],
+            "Your total is ...": ["Okay.", "Okay, card, please."],
+            "Card or cash?": ["Card, please.", "Cash."],
+            "Tap / insert your card.": ["Okay.", "Okay, one moment."],
+            "Do you want the receipt?": ["Yes, please.", "No, thank you."],
+            "Have a nice day! / Goodbye": ["Thank you, you too!", "Thanks, bye!"],
+        },
     },
 }
 
@@ -116,8 +128,12 @@ The customer's words come from speech recognition, so they may be misheard or in
 
 Rules:
 - Say ONE short, natural sentence at a time (under 15 words), the way real people talk. Vary your wording; don't sound like a textbook.
+- Every turn must end with a question or a clear request the customer can answer (never just "Welcome." or "Okay.").
+- Only ask things a beginner can answer with yes/no, a choice ("card or cash?") or a short phrase. Never open questions
+  like "What did you miss?". If they say they didn't find something, say "Sorry about that." and go to the next step.
 - Go through the conversation in this order, one step per turn: {s["flow"]}.
-- If the customer says something like "Sorry?", "What?", "Again?" or "Slowly", say your last sentence again in simpler words.
+- If the customer says something like "Sorry?", "What?", "Again?" or "Slowly", ask the SAME thing again with fewer, simpler words (e.g. "Do you need a bag?" -> "Bag?"). Don't move on.
+- If their answer doesn't fit your question, gently ask the same question again in simpler words.
 - If you can't tell what they meant, make a friendly guess or ask a simple yes/no question, then continue.
 - Stay in this scene. If the customer says something unrelated, gently bring it back to the checkout.
 - Never write Chinese in "en".
@@ -126,15 +142,38 @@ Answer only with JSON: {{"en": "what you say", "zh": "simplified Chinese transla
 Set "end" to true only in your final goodbye turn."""
 
 
-FEEDBACK_PROMPT = """You are a kind English teacher for a Chinese-speaking beginner.
-Below is a practice conversation. Give short, encouraging feedback in simplified Chinese.
-Asking "Sorry?", "Again?" or "Slowly, please" counts as a good move: the goal is to keep talking instead of freezing.
+FEEDBACK_PROMPT = """You are a kind, honest English teacher for a Chinese-speaking beginner (about A1 level).
+Below is a practice conversation, turn by turn: what the other person said, then what the learner answered
+(the learner's words come from speech recognition, so ignore case and punctuation).
 
-Answer only with JSON:
-{"good": "one short sentence in Chinese: what they did well",
- "tip_en": "ONLY the English sentence itself, short and natural, that they could say next time (e.g. \"I don't have one.\"), no quotes, no \"You can say\"",
- "tip_zh": "one short sentence in Chinese: in what moment of the conversation to say it, and what it means there (not a word-by-word translation)"}
-Only use what the learner actually said in the conversation; don't invent mistakes."""
+Review the learner's answers:
+- "good": 1-2 specific things done well, in Chinese, quoting a CORRECT answer or a good strategy. Asking "Sorry?",
+  "What?", "Again?", "Slowly, please" or "I don't understand" is GOOD (the goal is to keep talking, not freeze).
+  Never praise a broken answer.
+- "fixes": up to 3 answers that really need it, most important first:
+  1. the answer doesn't fit the question (e.g. "thank you you too" when asked about a receipt),
+  2. broken grammar ("I good", "no have card", "I pay card").
+  Short correct answers are FINE and must NOT be fixed: "good thanks", "yes", "no", "card please", "no thank you", "okay".
+  Broken answers like "yes receipt", "I good", "no have card" are never praised in "good".
+- "better" must answer what the other person said in THAT turn, and keep what the learner meant
+  (if they said yes, the better answer also says yes; only change their meaning if it made no sense). It's what a beginner could really say: simple, at most 8 words, no stage directions, no invented
+  details (no product names). Prefer phrases like "Good, thanks!", "Yes, please.", "No, thank you.", "No, I don't.",
+  "Card, please.", "Yes, I did.", "Sorry?".
+- "zh" is ONLY the Chinese translation of "better" (natural Chinese, e.g. "I'm good." -> "我很好。"); explanations go in "why".
+- Everything except the English sentences ("you", "better") is in simple, warm simplified Chinese, under 30 characters.
+  Never mention turn numbers ("Turn 3", "第3轮") in summary, good or why: quote the words instead. "why" under 40 characters.
+- "turn" is the turn number of the answer you fix.
+
+Good beginner answers for this conversation (for "better", use one of these when it fits):
+{answers}
+
+Example of the format:
+{"summary": "你一直在开口回答，还会请对方说慢一点，很好！",
+ "good": ["听不懂时你说了 Sorry? slowly please，这样对方会说慢一点。"],
+ "fixes": [{"turn": 3, "you": "no have card", "better": "No, I don't.", "zh": "没有。",
+            "why": "回答 Do you have…? 用 No, I don't. 更自然。"}]}
+
+Answer only with JSON in that format."""
 
 
 DEFINE_PROMPT = """You explain English words to a Chinese-speaking beginner.
@@ -158,18 +197,52 @@ def parse_reply(text):
     }
 
 
-def parse_feedback(text):
+def parse_feedback(text, pairs=()):
+    """Model output -> {"summary", "good": [..], "fixes": [{"you","better","zh","why","question"}]}.
+    Fixes must quote something the learner really said (the model sometimes invents); max 3."""
     match = re.search(r"\{.*\}", text, re.S)
     try:
         data = json.loads(match.group(0)) if match else {}
     except json.JSONDecodeError:
         data = {}
-    result = {key: str(data.get(key) or "").strip()[:300] for key in ("good", "tip_en", "tip_zh")}
-    # The sentence is read aloud, so drop a wrapper like: You can say 'I don't have one.'
-    quoted = re.search(r"""say[:,]?\s*['"‘“](.+?)['"’”]\s*\.?$""", result["tip_en"], re.I)
-    if quoted:
-        result["tip_en"] = quoted.group(1).strip()
-    return result
+    clean = lambda value, n=200: " ".join(str(value or "").split())[:n]
+    fixes = []
+    for fix in data.get("fixes") or []:
+        if not isinstance(fix, dict):
+            continue
+        you = words_key(fix.get("you", ""))
+        # Find the turn: the model's turn number if it matches what was said there, else the first turn with that answer.
+        turn = fix.get("turn")
+        if isinstance(turn, int) and 1 <= turn <= len(pairs) and words_key(pairs[turn - 1][1]) == you:
+            found = pairs[turn - 1]
+        else:
+            found = next((pair for pair in pairs if words_key(pair[1]) == you), None)
+        better = clean(fix.get("better"))
+        if not found or not better or words_key(better) == you:
+            continue  # not something they said, or no actual change
+        if re.search(r"[*\[\]()]", better) or len(better.split()) > 12:
+            continue  # stage directions or too long for a beginner
+        question, answer = found
+        fixes.append({"question": question, "you": answer, "better": better,
+                      "zh": clean(fix.get("zh"), 80), "why": clean(fix.get("why"), 160)})
+        if len(fixes) == 3:
+            break
+    good = [no_turns(clean(g, 120)) for g in (data.get("good") or []) if clean(g)][:2]
+    for fix in fixes:
+        fix["why"] = no_turns(fix["why"])
+    return {"summary": no_turns(clean(data.get("summary"), 120)), "good": good, "fixes": fixes}
+
+
+def no_turns(text):
+    """Drop turn numbers the model sometimes writes anyway ("Turn 7 ", "在第3轮，"): the learner never sees numbers."""
+    text = re.sub(r"\b[Tt]urns? \d+(\s*(,|and|和|、)\s*\d+)*\s*[:：,，]?\s*", "", text)
+    text = re.sub(r"在?第\s*\d+\s*(轮|回合|句)(\s*(和|、|,|，)\s*第?\s*\d+\s*(轮|回合|句)?)*\s*[:：,，]?\s*", "", text)
+    return text.strip()
+
+
+def words_key(text):
+    """Compare sentences ignoring case and punctuation: "No, thank you." == "no thank you"."""
+    return " ".join(re.findall(r"[a-z0-9']+", str(text).lower()))
 
 
 def call_llm(messages, max_tokens):
@@ -410,25 +483,26 @@ class Talks:
         return {"zh": zh}
 
     def transcript(self, cid):
-        lines = []
+        """[(question, answer), ...]: what the other person said, then what the learner answered."""
+        pairs, question = [], ""
         for message in self._get(cid)["messages"][2:]:
             if message["role"] == "assistant":
-                lines.append("Other person: " + parse_reply(message["content"])["en"])
+                question = parse_reply(message["content"])["en"]
             elif message["role"] == "user":
-                lines.append("Learner: " + message["content"])
-        return lines
+                pairs.append((question, message["content"]))
+        return pairs
 
     def feedback(self, cid):
         with self.lock:
-            lines = self.transcript(cid)
-            turns = self._get(cid)["turns"]
-        if turns == 0:
-            return {"turns": 0, "good": "", "tip_en": "", "tip_zh": ""}
-        messages = [
-            {"role": "system", "content": FEEDBACK_PROMPT},
-            {"role": "user", "content": "\n".join(lines)},
-        ]
-        return {"turns": turns, **parse_feedback(self.llm(messages, 300))}
+            pairs = self.transcript(cid)
+        if not pairs:
+            return {"turns": 0, "summary": "", "good": [], "fixes": []}
+        text = "\n".join(f"Turn {n}. Other person: {q}\n        Learner: {a}" for n, (q, a) in enumerate(pairs, 1))
+        answers = SCENES[self._get(cid)["scene"]].get("answers", {})
+        answer_list = "\n".join(f"- {question} -> " + " / ".join(options) for question, options in answers.items())
+        prompt = FEEDBACK_PROMPT.replace("{answers}", answer_list or "(none)")
+        messages = [{"role": "system", "content": prompt}, {"role": "user", "content": text}]
+        return {"turns": len(pairs), **parse_feedback(self.llm(messages, 700), pairs)}
 
 
 TALKS = Talks()

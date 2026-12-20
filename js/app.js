@@ -698,7 +698,7 @@ async function talkFeedbackScreen(talkId) {
     <section class="done" style="background:${lesson.colour}">
       ${ICON.star}
       <h1>聊完了！</h1>
-      <div id="result"><p>正在看你说得怎么样……</p></div>
+      <div id="result"><p>正在看你说得怎么样……（几秒钟）</p></div>
       <button id="again" class="primary">再聊一次</button>
       <button id="home" class="secondary">回到首页</button>
     </section>
@@ -709,18 +709,53 @@ async function talkFeedbackScreen(talkId) {
   try {
     const feedback = await talkFeedback(talkId);
     if (currentScreen() !== myScreen) return;
-    const box = document.createElement("div");
-    box.className = "tip-card";
-    box.append(line("你开口说了 " + feedback.turns + " 句", "big"));
-    if (feedback.good) box.append(line(feedback.good));
-    if (feedback.tip_en) {
-      box.append(line("下次可以这样说："), english(feedback.tip_en), line(feedback.tip_zh),
-        playButton("听这句", feedback.tip_en, GENTLE_SPEED));
-    }
-    result.replaceChildren(box);
+    result.replaceChildren(feedbackCards(feedback));
   } catch (error) {
     if (currentScreen() === myScreen) result.replaceChildren(line(talkErrorMessage(error)));
   }
+}
+
+// The teacher's review: what went well, then up to 3 answers to say better, each with the question,
+// what was said, a better sentence (with ▶), its Chinese, and why.
+function feedbackCards(feedback) {
+  const box = document.createElement("div");
+  box.className = "review";
+  const top = document.createElement("div");
+  top.className = "tip-card";
+  top.append(line("你开口说了 " + feedback.turns + " 句", "big"));
+  if (feedback.summary) top.append(line(feedback.summary));
+  box.append(top);
+
+  if (feedback.good.length) {
+    const good = document.createElement("div");
+    good.className = "tip-card";
+    good.append(line("做得好", "label good-label"));
+    for (const text of feedback.good) good.append(line("✓ " + text));
+    box.append(good);
+  }
+
+  if (feedback.fixes.length) {
+    const fixes = document.createElement("div");
+    fixes.className = "tip-card";
+    fixes.append(line("可以说得更好", "label fix-label"));
+    for (const fix of feedback.fixes) {
+      const item = document.createElement("div");
+      item.className = "fix";
+      item.append(
+        line("对方说：" + fix.question, "fix-q"),
+        line("你说：" + fix.you, "fix-you"),
+        english(fix.better, "fix-better"),
+        line(fix.zh, "fix-zh"),
+        playButton("听这句", fix.better, GENTLE_SPEED),
+      );
+      if (fix.why) item.append(line(fix.why, "fix-why"));
+      fixes.append(item);
+    }
+    box.append(fixes);
+  } else if (feedback.turns) {
+    box.append(line("这次没有要改的地方，太棒了！", "big"));
+  }
+  return box;
 }
 
 talkApi(); // read ?talk=... from the address once, so it's remembered on this device

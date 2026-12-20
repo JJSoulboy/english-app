@@ -34,13 +34,43 @@ class ParseTests(unittest.TestCase):
 
 
 class FeedbackParseTests(unittest.TestCase):
-    def test_wrapper_is_removed_from_tip(self):
-        text = json.dumps({"good": "好", "tip_en": "You can say 'I don't have a rewards card.'", "tip_zh": "x"})
-        self.assertEqual(ts.parse_feedback(text)["tip_en"], "I don't have a rewards card.")
+    PAIRS = [("Do you have a rewards card?", "no have card"), ("Card or cash?", "card please")]
 
-    def test_plain_tip_is_kept(self):
-        text = json.dumps({"good": "好", "tip_en": "Card, please.", "tip_zh": "x"})
-        self.assertEqual(ts.parse_feedback(text)["tip_en"], "Card, please.")
+    def test_fixes_keep_only_real_learner_answers(self):
+        text = json.dumps({"summary": "不错", "good": ["你说了 card please"], "fixes": [
+            {"you": "No have card.", "better": "No, I don't.", "zh": "没有。", "why": "完整一点"},
+            {"you": "I want a pony", "better": "x", "zh": "", "why": ""},       # never said: dropped
+            {"you": "card please", "better": "Card, please.", "zh": "", "why": ""},  # no real change: dropped
+        ]})
+        result = ts.parse_feedback(text, self.PAIRS)
+        self.assertEqual(len(result["fixes"]), 1)
+        self.assertEqual(result["fixes"][0]["you"], "no have card")
+        self.assertEqual(result["fixes"][0]["question"], "Do you have a rewards card?")
+
+    def test_fix_is_attached_to_the_turn_named_when_an_answer_repeats(self):
+        pairs = [("How are you?", "yes"), ("Card or cash?", "card"), ("Do you need a bag?", "yes")]
+        text = json.dumps({"fixes": [{"turn": 3, "you": "yes", "better": "Yes, please."}]})
+        self.assertEqual(ts.parse_feedback(text, pairs)["fixes"][0]["question"], "Do you need a bag?")
+
+    def test_stage_directions_and_long_sentences_dropped(self):
+        pairs = [("Tap your card.", "yes please")]
+        for better in ["*taps card* Here you go.", "Yes I would like to pay with my card right now thank you very much"]:
+            text = json.dumps({"fixes": [{"turn": 1, "you": "yes please", "better": better}]})
+            self.assertEqual(ts.parse_feedback(text, pairs)["fixes"], [])
+
+    def test_at_most_three_fixes_and_two_good_points(self):
+        pairs = [("q", f"answer {n}") for n in range(5)]
+        text = json.dumps({"good": ["a", "b", "c"], "fixes": [{"you": f"answer {n}", "better": f"Better {n}."} for n in range(5)]})
+        result = ts.parse_feedback(text, pairs)
+        self.assertEqual((len(result["good"]), len(result["fixes"])), (2, 3))
+
+    def test_turn_numbers_removed(self):
+        self.assertEqual(ts.no_turns("Turn 7 回答 Card, please. 非常准确。"), "回答 Card, please. 非常准确。")
+        self.assertEqual(ts.no_turns("在第3轮，你说了 Sorry?"), "你说了 Sorry?")
+        self.assertEqual(ts.no_turns("Turn 1, 4, 6: 你说了 sorry"), "你说了 sorry")
+
+    def test_not_json_gives_empty_feedback(self):
+        self.assertEqual(ts.parse_feedback("oops", self.PAIRS), {"summary": "", "good": [], "fixes": []})
 
 
 class RemoteWhisperTests(unittest.TestCase):
@@ -270,15 +300,17 @@ class TalkTests(unittest.TestCase):
         with self.assertRaises(ts.TalkError):
             talks.say(cid, "yes")
 
-    def test_feedback_counts_turns(self):
-        llm = fake_llm([HI, HI, json.dumps({"good": "很好", "tip_en": "Card, please.", "tip_zh": "刷卡"})])
+    def test_feedback_counts_turns_and_sends_question_answer_pairs(self):
+        reply = json.dumps({"summary": "好", "good": ["说了 sorry"], "fixes": []})
+        llm = fake_llm([HI, HI, reply])
         talks = ts.Talks(llm=llm)
         cid = talks.start("checkout")["id"]
         talks.say(cid, "sorry")
         result = talks.feedback(cid)
         self.assertEqual(result["turns"], 1)
-        self.assertEqual(result["tip_en"], "Card, please.")
+        self.assertEqual(result["good"], ["说了 sorry"])
         self.assertIn("Learner: sorry", llm.calls[-1][1]["content"])
+        self.assertIn("Other person: Hi! Find everything okay?", llm.calls[-1][1]["content"])
 
 
 if __name__ == "__main__":

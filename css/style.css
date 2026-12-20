@@ -410,6 +410,22 @@ button svg { width: 1.2em; height: 1.2em; flex: none; }
 .hint-row .en { margin: 0; font-size: 20px; font-weight: 800; }
 .hint-row .zh { margin: 0; color: var(--soft); }
 
+/* ---------- conversation review ---------- */
+.review { text-align: left; }
+.review .tip-card { margin: 0.75rem 0; }
+.review .label { display: inline-block; margin: 0 0 0.35rem; padding: 0.1rem 0.7rem; border-radius: 999px; font-weight: 800; font-size: 16px; }
+.good-label { background: #d7f3e3; color: #1f7a4d; }
+.fix-label { background: #ffe3dc; color: var(--coral-dark); }
+.fix { padding: 0.65rem 0; border-top: 1px solid #f1e6e1; }
+.fix p { margin: 0.15rem 0; }
+.fix-q { color: #6d5f78; font-size: 16px; }
+.fix-you { color: #6d5f78; }
+.fix-better::before { content: "→ "; color: #6d5f78; }
+.fix-better { font-size: 22px; font-weight: 800; color: var(--coral); }
+.fix-zh { font-weight: 700; }
+.fix-why { font-size: 16px; color: #4b3d57; }
+.fix .tool { margin: 0.3rem 0; background: var(--coral); color: #fff; }
+
 /* ---------- tap a word ---------- */
 .w {
   margin: 0; padding: 0 0.04em; border: none; border-radius: 4px;
