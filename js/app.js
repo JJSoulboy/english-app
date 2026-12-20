@@ -435,6 +435,12 @@ async function checkAi() {
   const up = await aiAvailable();
   if (currentScreen() !== myScreen) return;
   button.dataset.ready = up ? "yes" : "no";
+  const nextStep = app.querySelector(".next-step");
+  if (nextStep) {
+    nextStep.textContent = up
+      ? "下一步：试试「真实对话」，和 AI " + lesson.talkRole + "聊一聊。"
+      : "下一步：AI 在休息，可以再练一次这一课，等一会儿再来试真实对话。";
+  }
   status.textContent = up ? "AI 准备好了！" : AI_RESTING;
   button.textContent = up ? "开始对话" : "再看一下 AI 在不在";
   button.disabled = false;
