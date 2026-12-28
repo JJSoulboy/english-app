@@ -49,6 +49,7 @@ class Config:
     max_hint_chars = 400
     max_hears_per_day = 1500
     max_defines_per_day = 400
+    max_reviews_per_day = 400
     conversation_ttl_s = 3600
     # Optional: also serve the app itself from this folder, so app and AI share one address
     # (behind a login, the login cookie then works in every browser). Empty = API only.
@@ -182,6 +183,55 @@ If it's part of a common phrase in that sentence, you may add the phrase meaning
 Answer only with JSON: {"zh": "..."}"""
 
 
+REVIEW_PROMPT = """You are a kind, honest English teacher for a Chinese-speaking beginner (A1).
+Someone said a line to the learner; the learner answered out loud (from speech recognition: ignore case and punctuation).
+Judge ONLY this one answer:
+- "great": correct English that a real person could say as a reply here. It does NOT need Yes/No: indirect, longer or
+  unusual replies are great too. If the English is correct and it makes sense as a reply, it IS "great".
+- "better": it makes sense as a reply, but the GRAMMAR is broken or it sounds rude.
+- "off": it has nothing to do with what was said.
+Fields:
+- "better": "" for "great". Otherwise ONE correct natural sentence, at most 8 words. For "better", keep the learner's own
+  meaning and words, only corrected. No invented details.
+- "zh": ONLY the Chinese translation of "better" ("" for "great"). Never an explanation.
+- "why": simple, warm simplified Chinese, under 35 characters. For "great": what the answer told the other person.
+  Otherwise: the one thing to change. No grammar terms like 助动词 or 主语.
+
+Examples:
+{"line": "Do you need a bag?", "answer": "I brought my own"}
+{"verdict": "great", "better": "", "zh": "", "why": "告诉对方你自己带了袋子，他就明白不用给了。"}
+{"line": "Do you want a receipt?", "answer": "give me receipt"}
+{"verdict": "better", "better": "Can I have the receipt, please?", "zh": "请给我小票，好吗？", "why": "give me 听起来像命令，用 Can I have 更礼貌。"}
+{"line": "Is this your car?", "answer": "this not my car"}
+{"verdict": "better", "better": "No, this is not my car.", "zh": "不，这不是我的车。", "why": "this 后面要加 is。"}
+{"line": "Where are you from?", "answer": "I am from China"}
+{"verdict": "great", "better": "", "zh": "", "why": "清楚地告诉了对方你从哪里来。"}
+{"line": "Do you have a reservation?", "answer": "apple"}
+{"verdict": "off", "better": "No, I don't.", "zh": "没有。", "why": "对方问有没有预订，apple 是苹果。"}
+
+Answer only with the JSON for the given line and answer."""
+
+
+def parse_review(text, said):
+    """Model output -> {"verdict","better","zh","why"}, or None if it isn't usable (the app then uses its own rules)."""
+    match = re.search(r"\{.*\}", text, re.S)
+    try:
+        data = json.loads(match.group(0)) if match else {}
+    except json.JSONDecodeError:
+        return None
+    clean = lambda value, n: " ".join(str(value or "").split())[:n]
+    verdict, better = data.get("verdict"), clean(data.get("better"), 100)
+    why = no_turns(clean(data.get("why"), 120))
+    if verdict not in ("great", "better", "off") or not re.search(r"[\u4e00-\u9fff]", why):
+        return None
+    if verdict == "great" or words_key(better) == words_key(said):
+        # "Better" that repeats their own sentence means it was fine; "off" that does is a contradiction.
+        return None if verdict == "off" else {"verdict": "great", "better": "", "zh": "", "why": why}
+    if not better or re.search(r"[*\[\]()\u4e00-\u9fff]", better) or len(better.split()) > 10:
+        return None
+    return {"verdict": verdict, "better": better, "zh": clean(data.get("zh"), 60), "why": why}
+
+
 def parse_reply(text):
     """Model output -> {"en", "zh", "end"}. Tolerates code fences or stray text around the JSON."""
     match = re.search(r"\{.*\}", text, re.S)
@@ -245,14 +295,14 @@ def words_key(text):
     return " ".join(re.findall(r"[a-z0-9']+", str(text).lower()))
 
 
-def call_llm(messages, max_tokens):
+def call_llm(messages, max_tokens, temperature=0.8):
     """One chat completion from the OpenAI-compatible endpoint. Thinking off for fast replies."""
     body = {
         "model": Config.llm_model,
         "messages": messages,
         "reasoning_effort": "none",
         "max_tokens": max_tokens,
-        "temperature": 0.8,
+        "temperature": temperature,
         "response_format": {"type": "json_object"},
     }
     request = urllib.request.Request(
@@ -363,6 +413,7 @@ class Talks:
         self.started_today = 0
         self.heard_today = 0
         self.defined_today = 0
+        self.reviewed_today = 0
         self.definitions = {}  # (word, sentence) -> meaning; words repeat a lot
         self.lock = threading.Lock()
 
@@ -370,6 +421,7 @@ class Talks:
         today = time.strftime("%Y-%m-%d", time.localtime(self.clock()))
         if today != self.day:
             self.day, self.started_today, self.heard_today, self.defined_today = today, 0, 0, 0
+            self.reviewed_today = 0
 
     def _forget_old(self):
         now = self.clock()
@@ -482,6 +534,22 @@ class Talks:
             self.definitions[key] = zh
         return {"zh": zh}
 
+    def review(self, question, said):
+        """Judge one lesson answer the app's own rules couldn't. {} if the model gave nothing usable."""
+        question, said = (" ".join(str(value or "").split()) for value in (question, said))
+        if not question or not said or len(question) > 120 or len(said) > Config.max_said_chars:
+            raise TalkError(400, "bad request")
+        with self.lock:
+            self._new_day_check()
+            if self.reviewed_today >= Config.max_reviews_per_day:
+                raise TalkError(429, "daily limit reached")
+            self.reviewed_today += 1
+        messages = [
+            {"role": "system", "content": REVIEW_PROMPT},
+            {"role": "user", "content": json.dumps({"line": question, "answer": said}, ensure_ascii=False)},
+        ]
+        return parse_review(self.llm(messages, 200, temperature=0.1), said) or {}  # judging: be consistent
+
     def transcript(self, cid):
         """[(question, answer), ...]: what the other person said, then what the learner answered."""
         pairs, question = [], ""
@@ -588,6 +656,10 @@ class Handler(BaseHTTPRequestHandler):
                 result = TALKS.feedback(data.get("id"))
             elif self.path == "/talk/define":
                 result = TALKS.define(data.get("word"), data.get("sentence"))
+            elif self.path == "/talk/review":
+                if not AI_STATUS.available():  # answer at once; the app falls back to its own rules
+                    raise TalkError(503, "model unavailable")
+                result = TALKS.review(data.get("question"), data.get("said"))
             else:
                 raise TalkError(404, "not found")
             self._send(200, result)

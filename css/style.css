@@ -411,9 +411,9 @@ button svg { width: 1.2em; height: 1.2em; flex: none; }
 .hint-row .zh { margin: 0; color: var(--soft); }
 
 /* ---------- conversation review ---------- */
-.review { text-align: left; }
+.review { text-align: left; margin-bottom: 1rem; }
 .review .tip-card { margin: 0.75rem 0; }
-.review .label { display: inline-block; margin: 0 0 0.35rem; padding: 0.1rem 0.7rem; border-radius: 999px; font-weight: 800; font-size: 16px; }
+.label { display: inline-block; margin: 0 0 0.35rem; padding: 0.1rem 0.7rem; border-radius: 999px; font-weight: 800; font-size: 16px; }
 .good-label { background: #d7f3e3; color: #1f7a4d; }
 .fix-label { background: #ffe3dc; color: var(--coral-dark); }
 .fix { padding: 0.65rem 0; border-top: 1px solid #f1e6e1; }
@@ -425,6 +425,14 @@ button svg { width: 1.2em; height: 1.2em; flex: none; }
 .fix-zh { font-weight: 700; }
 .fix-why { font-size: 16px; color: #4b3d57; }
 .fix .tool { margin: 0.3rem 0; background: var(--coral); color: #fff; }
+
+.review summary { min-height: 48px; padding: 0.7rem 1rem; border-radius: 16px; background: rgba(0, 0, 0, 0.15); font-weight: 800; cursor: pointer; }
+.answer-review { padding: 0.9rem 1rem; border-radius: 16px; background: #fff; color: #24172f; text-align: left; }
+.tip-card .answer-review { padding: 0; }
+.answer-review p { margin: 0.2rem 0; }
+.answer-review .you-said { font-size: 20px; font-weight: 800; }
+.feedback .fix-better { font-size: 24px; }
+.answer-review .tool { margin: 0.4rem 0 0; background: var(--coral); color: #fff; }
 
 /* ---------- tap a word ---------- */
 .w {

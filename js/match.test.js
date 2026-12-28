@@ -6,6 +6,7 @@ import { pickRandom, pickByLevel, maxLevelFor } from "./pick.js";
 import { LESSONS } from "./lessons.js";
 import { withLessonDone, withUnclearWords, streak, today } from "./progress.js";
 import { unclearWords } from "./clarity.js";
+import { review, suggest, questionType } from "./review.js";
 
 const results = [];
 
@@ -121,6 +122,73 @@ test("levels: picks only lines at or below the level", () => {
 });
 test("levels: lesson 0 has enough easy lines for a session", () =>
   equal(LESSON0.filter((item) => item.level === 1).length >= LESSONS[0].pick, true));
+
+// ---- review: judging the actual answer ----
+const everyPhrase = [...KIT, ...LESSONS[1].phrases];
+function judge(question, heard) {
+  const item = [...LESSONS[1].drills, ...LESSON0].find((drill) => drill.en.includes(question));
+  const { result, said } = grade(item, [heard], everyPhrase);
+  const id = said.find((one) => item.good.includes(one)) || said[0];
+  const find = (wanted) => everyPhrase.find((phrase) => phrase.id === wanted);
+  return review(item, heard, result, id ? find(id) : null, find(item.best));
+}
+const CASES = [
+  // question, what was said, verdict, better sentence
+  ["Do you need a bag today", "No, thank you.", "great", ""],
+  ["Do you need a bag today", "no", "better", "No, thank you."],
+  ["Do you need a bag today", "yes", "better", "Yes, please."],
+  ["Do you need a bag today", "thank you", "better", "No, thank you."],
+  ["Do you need a bag today", "card please", "off", "No, thank you."],
+  ["rewards card with us", "no have card", "better", "No, I don't."],
+  ["rewards card with us", "No, I don't.", "great", ""],
+  ["rewards card with us", "no", "great", ""],
+  ["rewards card with us", "yes I did", "better", "Yes, I do."],
+  ["rewards card with us", "no thank you", "better", "No, I don't."],
+  ["rewards card with us", "yes please", "better", "Yes, I do."],
+  ["Did you find everything", "yes I did", "great", ""],
+  ["How's it going", "Good, thanks!", "great", ""],
+  ["How's it going", "I good", "better", "Good, thanks!"],
+  ["How's it going", "good", "better", "Good, thanks!"],
+  ["How's it going", "yes", "off", "Good, thanks!"],
+  ["Will that be card or cash", "Card, please.", "great", ""],
+  ["Will that be card or cash", "I pay card", "better", "Card, please."],
+  ["Will that be card or cash", "okay", "off", "Card, please."],
+  ["Would you like your receipt", "thank you you too", "off", "Yes, please."],
+  ["Would you like your receipt", "yes please", "great", ""],
+  ["Have a great day", "thank you you too", "great", ""],
+  ["Have a great day", "thank you", "better", "Thank you, you too!"],
+  ["Have a great day", "thank", "better", "Thank you, you too!"],
+  ["your total is", "okay", "great", ""],
+  ["your total is", "One moment, please.", "great", ""],
+  ["Do you need a bag today", "What?", "ask", "Sorry?"],
+  ["Do you need a bag today", "Slowly, please.", "ask", ""],
+  ["Do you speak English", "I speak a little English.", "great", ""],
+  ["Are you ready to order", "not yet", "great", ""],
+  ["what can I get started", "yes", "off", "One moment, please."],
+  ["Did you find everything", "Yes, I found all of it, thank you.", "unsure", "Yes, I did."],
+  ["Do you need a bag today", "banana", "unsure", "No, thank you."],
+];
+for (const [question, heard, verdict, better] of CASES) {
+  test("review: " + question + " / " + heard, () => {
+    const got = judge(question, heard);
+    equal([got.verdict, got.better], [verdict, better]);
+    if (!got.why) throw new Error("no explanation");
+  });
+}
+for (const lesson of LESSONS) {
+  const all = [...KIT, ...lesson.phrases];
+  for (const item of lesson.drills) {
+    test("review: the app never corrects its own suggestion: " + item.en, () => {
+      for (const id of new Set([item.best, ...item.good])) {
+        const phrase = all.find((one) => one.id === id);
+        const said = suggest(item, phrase).en;
+        const got = review(item, said, "good", phrase, all.find((one) => one.id === item.best));
+        if (id === item.best && !["great", "ask"].includes(got.verdict)) throw new Error(said + " -> " + got.verdict + ": " + got.why);
+        if (got.verdict === "off" || got.verdict === "unsure") throw new Error(said + " -> " + got.verdict);
+      }
+    });
+  }
+}
 
 const failed = results.filter((r) => !r.ok);
 document.getElementById("summary").textContent =

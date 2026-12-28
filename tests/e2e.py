@@ -110,14 +110,27 @@ with sync_playwright() as p:
     page.click("#hint")
     check(page.locator(".hint-row").count() >= 2, "不知道说什么？ shows answers to choose from: " + str(page.locator(".hint-row").count()))
     page.screenshot(path=f"{OUT}/2c-hint.png", full_page=True)
-    answers = ["good thanks", "yes", "no I don't", "no", "okay", "card please", "okay", "yes", "thank you you too"]
+    # The learner's real words are judged, not just "an answer was heard".
+    answers = ["good thanks", "yes", "no have card", "no", "okay", "card please", "okay", "yes please", "thank you you too"]
+    expected = {2: ("可以说得更好", "no have card", "No, I don't."), 3: ("可以说得更好", "no", "No, thank you."), 5: ("说得很自然", "card please", "")}
+    say(page, "card please")  # doesn't answer "How's it going?": says so and doesn't count
+    page.wait_for_selector(".answer-review", timeout=9000)
+    check("没有回答到对方" in page.text_content(".answer-review") and not page.query_selector("#feedback.good"), "answer that doesn't fit is not called good")
     for i, answer in enumerate(answers):
         say(page, answer)
-        page.wait_for_selector("#feedback.good", timeout=5000)
+        page.wait_for_selector("#feedback.good", timeout=9000)
+        if i in expected:
+            card = page.text_content(".answer-review")
+            check(all(part in card for part in expected[i]), "feedback on the actual words: " + card)
+        if i == 2:
+            page.screenshot(path=f"{OUT}/14-better.png", full_page=True)
         if i == 5:
             page.screenshot(path=f"{OUT}/2-drill-good.png", full_page=True)
         page.click("#next")
     check(page.text_content(".score").startswith("9"), "lesson 1 all 9 answered: " + page.text_content(".score"))
+    lesson_review = page.text_content(".review")
+    check("7 句说得很自然" in lesson_review and "2 句对方听得懂" in lesson_review and page.locator(".review .answer-review").count() == 9,
+          "done screen reviews all 9 answers")
     page.screenshot(path=f"{OUT}/3-done.png", full_page=True)
     check(page.is_visible("#talk"), "done screen offers the AI conversation")
     page.wait_for_function("document.getElementById('talk').dataset.ready", timeout=10000)
@@ -174,6 +187,23 @@ with sync_playwright() as p:
         seen.append(page.text_content("#text .en"))
         page.click("#next")
     check(len(seen) == 5 and all(line in easy for line in seen), "lesson 0 first session: only easy lines: " + " | ".join(seen))
+
+    # 2c. A sentence the rules don't know: the AI judges it; if the AI is away, a careful fallback
+    for body, status, want in [('{"verdict": "great", "better": "", "zh": "", "why": "告诉对方你带了袋子。"}', 200, "说得很自然"),
+                               ('{"error": "model unavailable"}', 503, "可以这样说")]:
+        page = browser.new_page(viewport={"width": 390, "height": 844})
+        page.add_init_script(FAKE_SPEECH)
+        page.route("**/talk/review", lambda route, _r=None, b=body, c=status: route.fulfill(status=c, content_type="application/json", body=b))
+        page.goto(APP + ("/?talk=" + TALK if TALK else "/"))
+        page.wait_for_timeout(500)
+        page.click(".lesson[data-i='1']")
+        page.click("#go")
+        for _ in range(3):
+            page.click("#next")
+        say(page, "I have my own bag")
+        page.wait_for_selector(".answer-review", timeout=9000)
+        card = page.text_content(".answer-review")
+        check(want in card and "I have my own bag" in card, f"unknown sentence, AI {'up' if status == 200 else 'away'}: " + card)
 
     # 3. A browser that can neither recognise nor record: drills self-check, AI talk uses phrase buttons
     page = browser.new_page(viewport={"width": 390, "height": 844})
@@ -242,8 +272,8 @@ with sync_playwright() as p:
     page.wait_for_function("document.getElementById('now').textContent.includes('轮到你')", timeout=10000)
     check(page.text_content("#answer-label") == "按一下，回答", "server mode: mic button offered without browser recognition")
     page.click("#answer")
-    page.wait_for_selector("#feedback .heard", timeout=30000)
-    heard = page.text_content("#feedback .heard")
+    page.wait_for_selector("#feedback .you-said", timeout=30000)
+    heard = page.text_content("#feedback .you-said")
     check("good" in heard.lower() and page.is_visible("#feedback.good"), "server mode: recorded answer understood: " + heard)
     page.screenshot(path=f"{OUT}/10-server-hearing.png", full_page=True)
     reply = hear_replies[-1].json() if hear_replies else {}

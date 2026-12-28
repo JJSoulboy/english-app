@@ -29,7 +29,7 @@ export const LESSON0 = [
   { scene: "街上", en: "Hi! Do you have a second for a quick question?", zh: "你好！可以问你一个问题吗？", level: 3, good: ["little_english", "yes", "no"], best: "little_english" },
   { scene: "公交", en: "This bus doesn't go downtown, you need the forty-two.", zh: "这辆车不去市中心，你要坐42路。", level: 3, good: ["thank_you"], best: "slowly" },
   { scene: "邻居", en: "Beautiful day today, isn't it?", zh: "今天天气真好，是吧？", level: 2, good: ["yes", "thank_you"], best: "yes" },
-  { scene: "邻居", en: "Do you need a hand with those bags?", zh: "要我帮你拿袋子吗？", level: 2, good: ["yes", "no", "thank_you"], best: "thank_you" },
+  { scene: "邻居", en: "Do you need a hand with those bags?", zh: "要我帮你拿袋子吗？", level: 2, good: ["yes", "no", "thank_you"], best: "yes" },
   { scene: "银行", en: "Good morning, how can I help you today?", zh: "早上好，今天要办什么？", level: 2, good: ["little_english", "one_moment"], best: "little_english" },
   { scene: "门口", en: "Hi, I'm here to check the gas meter.", zh: "你好，我来查煤气表。", level: 3, good: ["one_moment", "dont_understand"], best: "one_moment" },
   { scene: "电话", en: "Hello, is this a good time to talk?", zh: "你好，现在方便说话吗？", level: 2, good: ["little_english", "no", "yes"], best: "little_english" },

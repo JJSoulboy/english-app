@@ -88,6 +88,17 @@ export async function aiAvailable() {
   }
 }
 
+// A lesson answer the app's own rules (review.js) can't judge: ask the AI. null if it can't help quickly.
+export async function reviewAnswer(question, said) {
+  if (!talkApi()) return null;
+  try {
+    const result = await post("/talk/review", { question, said }, 6000);
+    return result.verdict ? result : null;
+  } catch {
+    return null;
+  }
+}
+
 // A word that isn't in the app's dictionary: ask the AI what it means in this sentence.
 const definitions = new Map();
 export async function defineWord(word, sentence) {
