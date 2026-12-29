@@ -439,7 +439,7 @@ function answerReview(judged, heard) {
   box.className = "answer-review";
   const [label, style] = VERDICTS[judged.verdict];
   box.append(line(label, "label " + style), line("你说：" + heard, "you-said"), line(judged.why));
-  const caption = ["better", "ask"].includes(judged.verdict) ? "更好的说法" : "可以这样说";
+  const caption = { great: "想说完整一点", better: "更好的说法", ask: "更好的说法" }[judged.verdict] || "可以这样说";
   if (judged.better) box.append(sentenceRow(caption, judged.better, judged.zh));
   return box;
 }

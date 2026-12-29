@@ -39,16 +39,26 @@ const NO = {
   do: ["No, I don't.", "没有。"], are: ["No, not yet.", "还没有。"], is: ["No, it isn't.", "不是。"],
 };
 
+// "Yes, I do." means 有 or 会 or 知道, depending on what was asked.
+const DO_ZH = [[/\bhave\b/i, "是的，我有。", "没有。"], [/\bspeak\b/i, "是的，我会。", "不会。"], [/\bknow\b/i, "是的，我知道。", "不知道。"]];
+
+// The full yes or no answer to THIS question, with what it means here. null if yes/no doesn't fit.
+export function fullAnswer(item, yes) {
+  const type = questionType(item.en);
+  const found = (yes ? YES : NO)[type];
+  if (!found) return null;
+  const verb = type === "do" && DO_ZH.find(([pattern]) => pattern.test(item.en));
+  return { en: found[0], zh: verb ? verb[yes ? 1 : 2] : found[1] };
+}
+
 // What to suggest for a phrase id at THIS question: "no" is "No, thank you." to an offer,
 // but "No, I don't." to "Do you have...?". Returns { en, zh }.
 export function suggest(item, phrase) {
   const type = questionType(item.en);
   if (type === "bye" && ["yes", "thank_you"].includes(phrase.id)) return { en: "Thank you, you too!", zh: "谢谢，你也是！" };
   if (type === "how" && ["yes", "thank_you"].includes(phrase.id)) return { en: "Good, thanks!", zh: "挺好的，谢谢！" };
-  const table = phrase.id === "yes" ? YES : phrase.id === "no" || phrase.id === "no_dont" ? NO : null;
-  const found = table && table[type];
-  if (found && found[0] === "No, I don't." && !/have/i.test(item.en)) return { en: found[0], zh: "不。" };
-  return found ? { en: found[0], zh: found[1] } : { en: phrase.en, zh: phrase.zh };
+  const full = phrase.id === "yes" ? fullAnswer(item, true) : ["no", "no_dont"].includes(phrase.id) ? fullAnswer(item, false) : null;
+  return full || { en: phrase.en, zh: phrase.zh };
 }
 
 // ---------- 2. the answer ----------
@@ -100,7 +110,7 @@ export function pieces(wordList) {
 // Mistakes that are common for Chinese speakers and certain enough to explain without AI.
 const MISTAKES = [
   [/\bno have\b/, "「没有」要说 I don't have，不说 no have。"],
-  [/^(hi |hello )?i (good|fine|okay|great)\b/, "I 后面要有 am：I'm good。也可以只说 Good。"],
+  [/^(hi |hello )?i (good|fine|okay|great)\b/, "I 后面要有 am：I'm good（我很好）。也可以只说 Good。"],
   [/\bno (need|want|understand|know|speak|like)\b/, "「不……」要用 don't：I don't need，不说 no need。"],
   [/\bi (pay|use) (card|cash)\b/, "付款时直接说 Card, please. 最自然。"],
   [/^thank( |$)(?!you)/, "thank 后面要有 you：Thank you。或者说 Thanks。"],
@@ -110,7 +120,7 @@ const MISTAKES = [
 
 // result: from grade(). matched: the lesson phrase it matched (or null). best: the suggested phrase.
 // Returns { verdict, better, zh, why, answered }
-//   verdict: "great"  natural answer to this question
+//   verdict: "great"  natural answer to this question (better: at most a fuller way to say the same)
 //            "better" understood, but here's a more natural way
 //            "ask"    asked the other person to repeat (a good move)
 //            "off"    doesn't answer this question
@@ -125,7 +135,6 @@ export function review(item, heard, result, matched, best) {
   const example = suggest(item, best);
   const make = (verdict, why, to = null) =>
     ({ verdict, why, better: to ? to.en : "", zh: to ? to.zh : "", answered: verdict !== "off" && !(verdict === "unsure" && result === "miss") });
-  const pair = ([en, zh]) => ({ en, zh });
 
   // Asking to repeat
   if (found && has("ask") && only("ask", "please", "thanks")) {
@@ -183,7 +192,7 @@ export function review(item, heard, result, matched, best) {
   const saidYes = has("yes") && !has("no");
   const saidNo = has("no");
   const tail = [...kinds].find((kind) => kind.startsWith("tail:"));
-  const full = saidNo || (tail && list.includes("not")) ? NO[type] : YES[type];
+  const full = fullAnswer(item, !(saidNo || (tail && list.includes("not"))));
 
   if (YES[type] && type !== "statement" && type !== "request") {
     if (has("notyet") && type === "are") return make("great", "很自然！对方会等一下再来。");
@@ -194,7 +203,7 @@ export function review(item, heard, result, matched, best) {
     if (tail) {
       return tail === "tail:" + type
         ? make("great", "回答很完整，语法也对！")
-        : make("better", "意思对了。对方怎么问，就怎么答，后面的词要跟问题一样。", pair(full));
+        : make("better", "意思对了。对方怎么问，就怎么答，后面的词要跟问题一样。", full);
     }
     if (!saidYes && !saidNo) {
       return make("better", "很有礼貌！不过只说谢谢，对方不知道你是「要」还是「不要」。先说 Yes 或 No。", example);
@@ -202,15 +211,15 @@ export function review(item, heard, result, matched, best) {
     if (type === "offer") {
       return has("please") || has("thanks")
         ? make("great", saidYes ? "Yes 加 please / thank you，清楚又礼貌！" : "拒绝得很有礼貌，非常自然！")
-        : make("better", saidYes ? "回答对了！别人要给你东西的时候，加上 please 更礼貌。" : "回答对了！只说 No 有点硬，加上 thank you 更礼貌。", pair(full));
+        : make("better", saidYes ? "回答对了！别人要给你东西的时候，加上 please 更礼貌。" : "回答对了！只说 No 有点硬，加上 thank you 更礼貌。", full);
     }
     if (saidNo && has("thanks")) {
-      return make("better", "对方听得懂。No, thank you 是用来谢绝东西的；这里是问你「是不是 / 有没有」，用下面这句更准确。", pair(full));
+      return make("better", "对方听得懂。No, thank you 是用来谢绝东西的；这里是问你「是不是 / 有没有」，用下面这句更准确。", full);
     }
     if (saidYes && has("please")) {
-      return make("better", "对方听得懂。Yes, please 是「请给我」的意思；这里是问你「是不是 / 有没有」，用下面这句更准确。", pair(full));
+      return make("better", "对方听得懂。Yes, please 是「请给我」的意思；这里是问你「是不是 / 有没有」，用下面这句更准确。", full);
     }
-    return make("great", "简短、清楚，外国人平时也这样说。想说完整一点，可以说 " + full[0]);
+    return make("great", "简短、清楚，外国人平时也这样说。", full);
   }
 
   // Requests, statements, open questions

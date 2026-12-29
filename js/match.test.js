@@ -6,7 +6,8 @@ import { pickRandom, pickByLevel, maxLevelFor } from "./pick.js";
 import { LESSONS } from "./lessons.js";
 import { withLessonDone, withUnclearWords, streak, today } from "./progress.js";
 import { unclearWords } from "./clarity.js";
-import { review, suggest, questionType } from "./review.js";
+import { review, suggest, fullAnswer } from "./review.js";
+import { meaning } from "./dict.js";
 
 const results = [];
 
@@ -141,7 +142,7 @@ const CASES = [
   ["Do you need a bag today", "card please", "off", "No, thank you."],
   ["rewards card with us", "no have card", "better", "No, I don't."],
   ["rewards card with us", "No, I don't.", "great", ""],
-  ["rewards card with us", "no", "great", ""],
+  ["rewards card with us", "no", "great", "No, I don't."],
   ["rewards card with us", "yes I did", "better", "Yes, I do."],
   ["rewards card with us", "no thank you", "better", "No, I don't."],
   ["rewards card with us", "yes please", "better", "Yes, I do."],
@@ -175,6 +176,34 @@ for (const [question, heard, verdict, better] of CASES) {
     if (!got.why) throw new Error("no explanation");
   });
 }
+test("the Chinese of a suggestion fits its question", () => {
+  const ask = (en) => [fullAnswer({ en }, true).zh, fullAnswer({ en }, false).zh];
+  equal(ask("Do you have an appointment?"), ["是的，我有。", "没有。"]);
+  equal(ask("Do you speak English?"), ["是的，我会。", "不会。"]);
+  equal(ask("Do you need a bag?"), ["好的，谢谢。", "不用了，谢谢。"]);
+});
+test("every suggestion has Chinese for the sentence and for each word in it", () => {
+  const tries = ["yes", "no", "no thank you", "yes please", "thank you", "card", "cash", "okay", "good", "I good", "what", "again", "no have card",
+    "yes I did", "not yet", "banana", "you too", "bye", "one moment please", "I pay card", "yes I am not", "no I have not"];
+  const problems = new Set();
+  for (const lesson of LESSONS) {
+    const all = [...KIT, ...lesson.phrases];
+    const find = (id) => all.find((one) => one.id === id) || null;
+    for (const item of lesson.drills) {
+      const shown = [item.best, ...item.good, "sorry"].map((id) => suggest(item, find(id)));
+      for (const heard of tries) {
+        const { result, said } = grade(item, [heard], all);
+        const got = review(item, heard, result, find(said.find((id) => item.good.includes(id)) || said[0]), find(item.best));
+        if (got.better) shown.push({ en: got.better, zh: got.zh });
+      }
+      for (const { en, zh } of shown) {
+        if (!/[\u4e00-\u9fff]/.test(zh)) problems.add("no Chinese: " + en);
+        for (const word of en.match(/[A-Za-z]+(?:'[A-Za-z]+)?/g)) if (!meaning(word)) problems.add("no meaning: " + word);
+      }
+    }
+  }
+  equal([...problems], []);
+});
 for (const lesson of LESSONS) {
   const all = [...KIT, ...lesson.phrases];
   for (const item of lesson.drills) {

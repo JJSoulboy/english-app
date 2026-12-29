@@ -225,6 +225,11 @@ with sync_playwright() as p:
         hidden = [selector for selector in must_see if not page.evaluate(in_view, selector)]
         check(not hidden, f"{name}: feedback on screen right after answering" + (", hidden: " + ", ".join(hidden) if hidden else ""))
         page.screenshot(path=f"{OUT}/15-{w}x{h}.png")
+    # The better sentence: Chinese for the whole sentence, and for a single tapped word
+    check(page.text_content(".better-row .fix-zh") == "没有。", "better sentence shows its Chinese: " + page.text_content(".better-row .fix-zh"))
+    page.click(".better-en .w >> text=don't")
+    check(page.is_visible(".sheet") and "不" in page.text_content(".sheet-zh"), "tapping one word in it shows that word's Chinese: " + page.text_content(".sheet-zh"))
+    page.screenshot(path=f"{OUT}/16-better-word.png")
 
     # 3. A browser that can neither recognise nor record: drills self-check, AI talk uses phrase buttons
     page = browser.new_page(viewport={"width": 390, "height": 844})

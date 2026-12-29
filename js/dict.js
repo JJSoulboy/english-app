@@ -39,6 +39,14 @@ export const DICT = {
   "welcome": "欢迎（you're welcome：不客气）", "what": "什么", "whenever": "任何时候", "where": "哪里",
   "will": "将要，会", "with": "和……一起", "would": "会（would you like：你想要……吗）", "yeah": "是的",
   "yes": "是，对", "you": "你", "you're": "你是（you are）", "your": "你的",
+  // Not in the lesson lines, but in the suggested answers:
+  "am": "是（I am：我是）", "any": "任何，一些", "bring": "带来", "brought": "带来了",
+  "buy": "买", "can't": "不能，不会", "didn't": "没有（did not）", "doing": "在做（how are you doing：你好吗）",
+  "has": "有", "haven't": "还没有（have not）", "i'd": "我想要（I would）", "i'll": "我会（I will）",
+  "i've": "我已经（I have）", "it's": "它是，这是（it is）", "just": "只；刚刚", "later": "以后，晚一点",
+  "mine": "我的（东西）", "more": "更多，更", "not": "不，不是", "now": "现在",
+  "own": "自己的", "some": "一些", "use": "用", "wait": "等",
+  "was": "是（过去）", "well": "好；那么", "yet": "还（not yet：还没有）",
 };
 
 // Look a word up: exact, then without a plural/possessive ending ("bags" -> "bag", "today's" -> "today").

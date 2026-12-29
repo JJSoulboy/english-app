@@ -236,7 +236,8 @@ class ReviewTests(unittest.TestCase):
     def test_unusable_model_output_gives_nothing(self):
         for reply in [{"verdict": "perfect", "why": "好"}, {"verdict": "better", "better": "*nods*", "why": "好"},
                       {"verdict": "better", "better": "", "why": "好"}, {"verdict": "great", "why": "Good job"},
-                      {"verdict": "off", "better": "yes I find", "why": "不对"}]:
+                      {"verdict": "off", "better": "yes I find", "why": "不对"},
+                      {"verdict": "better", "better": "Yes, I did.", "zh": "", "why": "没有中文"}]:
             self.assertEqual(self.ask(reply), {})
 
     def test_long_input_refused(self):

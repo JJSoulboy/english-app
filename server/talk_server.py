@@ -230,7 +230,10 @@ def parse_review(text, said):
         return None if verdict == "off" else {"verdict": "great", "better": "", "zh": "", "why": why}
     if not better or re.search(r"[*\[\]()\u4e00-\u9fff]", better) or len(better.split()) > 10:
         return None
-    return {"verdict": verdict, "better": better, "zh": clean(data.get("zh"), 60), "why": why}
+    zh = clean(data.get("zh"), 60)
+    if not re.search(r"[\u4e00-\u9fff]", zh):  # a sentence without its Chinese is no help to a beginner
+        return None
+    return {"verdict": verdict, "better": better, "zh": zh, "why": why}
 
 
 def parse_reply(text):
