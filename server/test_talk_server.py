@@ -75,51 +75,10 @@ class FeedbackParseTests(unittest.TestCase):
         self.assertEqual(ts.parse_feedback("oops", self.PAIRS), {"summary": "", "good": [], "fixes": []})
 
 
-class RemoteWhisperTests(unittest.TestCase):
-    def setUp(self):
-        self.saved = (ts.Config.whisper_url, ts.remote_transcribe, ts.local_transcribe)
-        ts.Config.whisper_url = "http://gpu-pc:11436"
-        ts.local_transcribe = lambda audio, hint="": "local"
-
-    def tearDown(self):
-        ts.Config.whisper_url, ts.remote_transcribe, ts.local_transcribe = self.saved
-
-    def test_uses_the_gpu_machine_when_up(self):
-        ts._remote_failed_at = None
-        ts.remote_transcribe = lambda audio, hint: "remote"
-        self.assertEqual(ts.transcribe(b"audio", "hint"), "remote")
-
-    def test_falls_back_when_the_gpu_machine_is_off(self):
-        ts._remote_failed_at = None
-        def off(audio, hint):
-            raise OSError("connection refused")
-        ts.remote_transcribe = off
-        self.assertEqual(ts.transcribe(b"audio", "hint"), "local")
-
-    def test_after_a_failure_the_gpu_machine_is_skipped_for_a_while(self):
-        calls = []
-        def off(audio, hint):
-            calls.append(1)
-            raise OSError("timed out")
-        ts.remote_transcribe = off
-        ts._remote_failed_at = None
-        ts.transcribe(b"audio", clock=lambda: 1000)
-        self.assertEqual(ts.transcribe(b"audio", clock=lambda: 1030), "local")  # within a minute: not tried
-        self.assertEqual(len(calls), 1)
-        ts.transcribe(b"audio", clock=lambda: 1100)  # later: tried again
-        self.assertEqual(len(calls), 2)
-        ts._remote_failed_at = None
-
-    def test_local_only_when_not_configured(self):
-        ts.Config.whisper_url = ""
-        ts.remote_transcribe = lambda audio, hint: self.fail("should not call the GPU machine")
-        self.assertEqual(ts.transcribe(b"audio"), "local")
-
-
-class AiStatusTests(unittest.TestCase):
+class ServiceStatusTests(unittest.TestCase):
     def test_check_is_remembered_for_a_while(self):
         now, calls = [0.0], []
-        status = ts.AiStatus(check=lambda: calls.append(1) or True, clock=lambda: now[0], ttl_s=15)
+        status = ts.ServiceStatus(check=lambda: calls.append(1) or True, clock=lambda: now[0], ttl_s=15)
         self.assertTrue(status.available())
         now[0] = 10
         status.available()
@@ -129,7 +88,74 @@ class AiStatusTests(unittest.TestCase):
         self.assertEqual(len(calls), 2)
 
     def test_reports_down(self):
-        self.assertFalse(ts.AiStatus(check=lambda: False).available())
+        self.assertFalse(ts.ServiceStatus(check=lambda: False).available())
+
+    def test_last_known_never_waits_for_the_check(self):
+        now, later, calls = [0.0], [], []
+        status = ts.ServiceStatus(check=lambda: calls.append(1) or True, clock=lambda: now[0], ttl_s=15, background=later.append)
+        self.assertFalse(status.last_known())  # not known yet
+        self.assertEqual((calls, len(later)), ([], 1))  # nothing checked while the learner waits
+        later.pop()()
+        self.assertTrue(status.last_known())
+        self.assertEqual(later, [])  # still fresh: no new check
+        now[0] = 20
+        self.assertTrue(status.last_known())  # old: answers with what it knew, checks again behind the scenes
+        self.assertEqual(len(later), 1)
+
+    def test_after_a_failure_it_is_down_until_a_check_says_otherwise(self):
+        now, later = [0.0], []
+        status = ts.ServiceStatus(check=lambda: True, clock=lambda: now[0], ttl_s=15, background=later.append)
+        status.available()
+        status.failed()
+        self.assertFalse(status.last_known())
+        now[0] = 20
+        self.assertFalse(status.last_known())
+        later.pop()()
+        self.assertTrue(status.last_known())
+
+
+class RemoteWhisperTests(unittest.TestCase):
+    def setUp(self):
+        self.saved = (ts.Config.whisper_url, ts.remote_transcribe, ts.local_transcribe, ts.WHISPER_STATUS)
+        ts.Config.whisper_url = "http://gpu-pc:11436"
+        ts.remote_transcribe = lambda audio, hint: "remote"
+        ts.local_transcribe = lambda audio, hint="": "local"
+        self.later = []
+        ts.WHISPER_STATUS = ts.ServiceStatus(check=lambda: True, background=self.later.append)
+
+    def tearDown(self):
+        ts.Config.whisper_url, ts.remote_transcribe, ts.local_transcribe, ts.WHISPER_STATUS = self.saved
+
+    def test_uses_the_gpu_machine_when_up(self):
+        ts.WHISPER_STATUS.available()
+        self.assertEqual(ts.transcribe(b"audio", "hint"), "remote")
+
+    def test_not_known_yet_or_off_answers_locally_at_once(self):
+        ts.remote_transcribe = lambda audio, hint: self.fail("would make the learner wait")
+        self.assertEqual(ts.transcribe(b"audio", "hint"), "local")
+        self.assertEqual(len(self.later), 1)  # ...and finds out in the background
+
+    def test_back_on_the_gpu_machine_once_it_is_found_up(self):
+        self.assertEqual(ts.transcribe(b"audio"), "local")
+        self.later.pop()()
+        self.assertEqual(ts.transcribe(b"audio"), "remote")
+
+    def test_switched_off_a_moment_ago_only_one_answer_waits(self):
+        calls = []
+        def off(audio, hint):
+            calls.append(1)
+            raise OSError("timed out")
+        ts.remote_transcribe = off
+        ts.WHISPER_STATUS.available()
+        self.assertEqual(ts.transcribe(b"audio"), "local")
+        self.assertEqual(ts.transcribe(b"audio"), "local")
+        self.assertEqual(len(calls), 1)
+
+    def test_local_only_when_not_configured(self):
+        ts.Config.whisper_url = ""
+        ts.remote_transcribe = lambda audio, hint: self.fail("should not call the GPU machine")
+        self.assertEqual(ts.transcribe(b"audio"), "local")
+        self.assertEqual(self.later, [])
 
 
 class StaticTests(unittest.TestCase):

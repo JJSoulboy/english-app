@@ -45,7 +45,6 @@ class Config:
     # ?hint=..., answers {"text": ...}. If it's off or slow, the local model is used instead.
     whisper_url = os.environ.get("WHISPER_URL", "")
     whisper_url_timeout_s = 3
-    whisper_url_retry_s = 60  # after a failure, use the local model for this long before trying again
     max_audio_bytes = 2_000_000   # one short spoken answer is ~50-200 KB
     max_hint_chars = 400
     max_hears_per_day = 1500
@@ -333,23 +332,61 @@ def remote_transcribe(audio, hint):
         return str(json.loads(response.read().decode("utf-8")).get("text", "")).strip()
 
 
-_remote_failed_at = None  # when the GPU machine last failed; skip it for a while after that
+def reachable(url):
+    try:
+        with urllib.request.urlopen(url, timeout=2) as response:
+            return response.status == 200
+    except Exception:
+        return False
 
 
-def transcribe(audio, hint="", clock=time.time):
-    """Recorded answer -> text: on the GPU machine if configured and up, else here.
-    In its Gaming mode the GPU machine doesn't refuse, it just doesn't answer; so after one failure
-    it is skipped for a minute instead of making every answer wait for a timeout."""
-    global _remote_failed_at
-    resting = _remote_failed_at is not None and clock() - _remote_failed_at < Config.whisper_url_retry_s
-    if Config.whisper_url and audio and not resting:
+def in_background(work):
+    threading.Thread(target=work, daemon=True).start()
+
+
+class ServiceStatus:
+    """Is a service on the GPU machine up? In its Gaming mode that PC doesn't refuse, it just doesn't
+    answer, so finding out costs a whole timeout. A learner's answer must never wait for that:
+    it uses the last known state, and a new check runs in the background."""
+
+    def __init__(self, check, clock=time.time, ttl_s=15, background=in_background):
+        self.check, self.clock, self.ttl_s, self.background = check, clock, ttl_s, background
+        self.checked_at, self.up = None, False
+        self.lock = threading.Lock()
+
+    def _old(self):
+        return self.checked_at is None or self.clock() - self.checked_at > self.ttl_s
+
+    def available(self):
+        """At most ttl_s old. May wait for the check, so only where no answer is waiting."""
+        with self.lock:
+            if self._old():
+                self.up, self.checked_at = self.check(), self.clock()
+            return self.up
+
+    def last_known(self):
+        """Right away. If it's old, find out in the background for the next time."""
+        if self._old():
+            self.background(self.available)
+        return self.up
+
+    def failed(self):
+        """A real request just failed: leave it alone until a check says it's back."""
+        self.up, self.checked_at = False, self.clock()
+
+
+AI_STATUS = ServiceStatus(lambda: reachable(Config.llm_url.rstrip("/") + "/models"))
+WHISPER_STATUS = ServiceStatus(lambda: reachable(Config.whisper_url.rstrip("/") + "/health"))
+
+
+def transcribe(audio, hint=""):
+    """Recorded answer -> text: on the GPU machine if it's configured and up, else here."""
+    if Config.whisper_url and audio and WHISPER_STATUS.last_known():
         try:
-            text = remote_transcribe(audio, hint)
-            _remote_failed_at = None
-            return text
-        except Exception as error:  # PC off, asleep, gaming: fall back, don't fail the learner
-            _remote_failed_at = clock()
-            print("remote whisper failed, using local for a minute:", type(error).__name__, flush=True)
+            return remote_transcribe(audio, hint)
+        except Exception as error:  # it just went away: fall back, don't fail the learner
+            WHISPER_STATUS.failed()
+            print("remote whisper failed, using the local one:", type(error).__name__, flush=True)
     return local_transcribe(audio, hint)
 
 
@@ -370,33 +407,6 @@ def local_transcribe(audio, hint=""):
             without_timestamps=True,
         )
         return " ".join(s.text.strip() for s in segments if s.no_speech_prob < 0.6).strip()
-
-
-def llm_reachable():
-    """Is the model server up? (It's off when its PC is in Gaming mode, asleep or off.)"""
-    try:
-        with urllib.request.urlopen(Config.llm_url.rstrip("/") + "/models", timeout=2) as response:
-            return response.status == 200
-    except Exception:
-        return False
-
-
-class AiStatus:
-    """Remembers the last check for a few seconds, so many page loads don't each ask the PC."""
-
-    def __init__(self, check=llm_reachable, clock=time.time, ttl_s=15):
-        self.check, self.clock, self.ttl_s = check, clock, ttl_s
-        self.checked_at, self.up = None, False
-        self.lock = threading.Lock()
-
-    def available(self):
-        with self.lock:
-            if self.checked_at is None or self.clock() - self.checked_at > self.ttl_s:
-                self.up, self.checked_at = self.check(), self.clock()
-            return self.up
-
-
-AI_STATUS = AiStatus()
 
 
 def model_loaded():
@@ -433,7 +443,7 @@ class Waker:
             if self.loaded():
                 return True
             self.loading = True
-        threading.Thread(target=self._load, daemon=True).start()
+        in_background(self._load)
         return False
 
     def _load(self):
@@ -449,7 +459,10 @@ class Waker:
 WAKER = Waker()
 
 
-def ai_ready():
+def wake():
+    """The app was opened or a lesson started: find out what's up and get the model ready, before it's needed."""
+    if Config.whisper_url:
+        WHISPER_STATUS.last_known()
     return AI_STATUS.available() and WAKER.ready()
 
 
@@ -714,10 +727,10 @@ class Handler(BaseHTTPRequestHandler):
                 result = TALKS.feedback(data.get("id"))
             elif self.path == "/talk/define":
                 result = TALKS.define(data.get("word"), data.get("sentence"))
-            elif self.path == "/talk/wake":  # the app was opened or a lesson started
-                result = {"ready": ai_ready()}
+            elif self.path == "/talk/wake":
+                result = {"ready": wake()}
             elif self.path == "/talk/review":
-                if not ai_ready():  # say so at once: the app then uses its own rules instead of waiting
+                if not (AI_STATUS.last_known() and WAKER.ready()):  # say so at once: the app then uses its own rules instead of waiting
                     raise TalkError(503, "model unavailable")
                 result = TALKS.review(data.get("question"), data.get("said"))
             else:
@@ -747,5 +760,6 @@ def warm_up_whisper():
 
 if __name__ == "__main__":
     print(f"talk server on http://{Config.host}:{Config.port} -> {Config.llm_url}", flush=True)
-    threading.Thread(target=warm_up_whisper, daemon=True).start()
+    in_background(warm_up_whisper)
+    in_background(wake)
     ThreadingHTTPServer((Config.host, Config.port), Handler).serve_forever()
