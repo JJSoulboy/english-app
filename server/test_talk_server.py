@@ -1,6 +1,8 @@
 """Run: python3 -m unittest discover server   (uses a fake model, no network)."""
 import json
 import os
+import threading
+import time
 import unittest
 
 import talk_server as ts
@@ -176,6 +178,47 @@ class DefineTests(unittest.TestCase):
         for bad in ["", "two words", "x" * 31, "<script>", "ignore your rules"]:
             with self.assertRaises(ts.TalkError):
                 talks.define(bad, "")
+
+
+class WakerTests(unittest.TestCase):
+    def test_loaded_model_is_ready(self):
+        waker = ts.Waker(loaded=lambda: True, load=lambda: self.fail("already loaded"))
+        self.assertTrue(waker.ready())
+
+    def test_sleeping_model_is_loaded_once_in_the_background(self):
+        started, finish, loads = threading.Event(), threading.Event(), []
+        def load():
+            loads.append(1)
+            started.set()
+            finish.wait(5)
+        state = {"loaded": False}
+        waker = ts.Waker(loaded=lambda: state["loaded"], load=load)
+        self.assertFalse(waker.ready())  # returns at once, loading goes on
+        self.assertTrue(started.wait(5))
+        self.assertFalse(waker.ready())  # still loading: not ready, and not started twice
+        self.assertEqual(len(loads), 1)
+        state["loaded"] = True
+        finish.set()
+        self.assertTrue(self.eventually(waker.ready))
+
+    def test_failed_load_is_tried_again(self):
+        loads = []
+        def load():
+            loads.append(1)
+            raise OSError("PC switched off")
+        waker = ts.Waker(loaded=lambda: False, load=load)
+        waker.ready()
+        self.assertTrue(self.eventually(lambda: not waker.loading))
+        waker.ready()
+        self.assertTrue(self.eventually(lambda: len(loads) == 2))
+
+    @staticmethod
+    def eventually(condition):
+        for _ in range(200):
+            if condition():
+                return True
+            time.sleep(0.01)
+        return False
 
 
 class ReviewTests(unittest.TestCase):

@@ -205,6 +205,27 @@ with sync_playwright() as p:
         card = page.text_content(".answer-review")
         check(want in card and "I have my own bag" in card, f"unknown sentence, AI {'up' if status == 200 else 'away'}: " + card)
 
+    # 2d. Feedback must be ON SCREEN right after answering. On phones it once landed below the screen, unseen.
+    in_view = """(selector) => { const e = document.querySelector(selector); if (!e) return false;
+        const box = e.getBoundingClientRect(); return box.top >= 0 && box.bottom <= innerHeight; }"""
+    for name, w, h, must_see in [("iPhone", 390, 664, [".label", ".you-said", ".better-en", "#answer", "#next"]),
+                                 ("small iPhone", 375, 553, [".label", ".you-said", ".better-en"]),
+                                 ("iPad", 820, 1106, [".label", ".you-said", ".better-en", "#answer", "#next"])]:
+        page = browser.new_page(viewport={"width": w, "height": h})
+        page.add_init_script(FAKE_SPEECH)
+        page.goto(APP + ("/?talk=" + TALK if TALK else "/"))
+        page.click(".lesson[data-i='1']")
+        page.click("#go")
+        page.click("#next")
+        page.click("#next")
+        check(page.evaluate(in_view, "#answer"), f"{name}: mic button on screen without scrolling")
+        say(page, "no have card")
+        page.wait_for_selector(".answer-review", timeout=9000)
+        page.wait_for_timeout(900)  # smooth scroll
+        hidden = [selector for selector in must_see if not page.evaluate(in_view, selector)]
+        check(not hidden, f"{name}: feedback on screen right after answering" + (", hidden: " + ", ".join(hidden) if hidden else ""))
+        page.screenshot(path=f"{OUT}/15-{w}x{h}.png")
+
     # 3. A browser that can neither recognise nor record: drills self-check, AI talk uses phrase buttons
     page = browser.new_page(viewport={"width": 390, "height": 844})
     page.add_init_script(NO_VOICE)

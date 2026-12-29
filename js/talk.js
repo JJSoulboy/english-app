@@ -88,11 +88,17 @@ export async function aiAvailable() {
   }
 }
 
+// The AI's PC drops the model from memory after 30 idle minutes, and loading it takes up to a minute.
+// Ask for it early (app opened, lesson started), so it's ready by the time it's needed.
+export function wakeAi() {
+  if (talkApi()) fetch(talkApi() + "/talk/wake", { method: "POST" }).catch(() => {});
+}
+
 // A lesson answer the app's own rules (review.js) can't judge: ask the AI. null if it can't help quickly.
 export async function reviewAnswer(question, said) {
   if (!talkApi()) return null;
   try {
-    const result = await post("/talk/review", { question, said }, 6000);
+    const result = await post("/talk/review", { question, said }, 4000);
     return result.verdict ? result : null;
   } catch {
     return null;

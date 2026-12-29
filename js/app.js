@@ -4,7 +4,7 @@ import { speak, listenErrorMessage, unlockSpeech } from "./speech.js";
 import { voiceMode, hearAnswer } from "./hear.js";
 import {
   talkApi, findTalkServer, startTalk, sayToTalk, sayAudioToTalk, talkFeedback, talkErrorMessage, aiAvailable, AI_RESTING,
-  reviewAnswer,
+  reviewAnswer, wakeAi,
 } from "./talk.js";
 import { recordAnswer } from "./record.js";
 import { KIT } from "./kit.js";
@@ -17,7 +17,7 @@ import { review, suggest, heardFor } from "./review.js";
 import { micCheckScreen } from "./miccheck.js";
 import {
   app, SCENE_COLOURS, ICON, person, learner, show, currentScreen, on, line, english,
-  playButton, strangerSays, showText, stepsHTML, setStep, wordify,
+  playButton, strangerSays, showText, stepsHTML, setStep, wordify, reveal,
 } from "./ui.js";
 
 const REAL_SPEED = 1;
@@ -187,6 +187,7 @@ function startLesson(chosen, chosenSpeed) {
   index = 0;
   answeredDrills.clear();
   reviews.clear();
+  wakeAi(); // the page may have been open for hours: have the AI ready again
   drillScreen();
 }
 
@@ -217,10 +218,10 @@ function drillScreen() {
     </section>
     <section class="answer">
       ${stepsHTML(["听", "说", "下一句"])}
+      <div id="feedback" class="feedback" aria-live="polite"></div>
       <button id="answer" class="mic">${ICON.mic}<span id="answer-label">${micWorks() ? "按一下，回答" : "我说完了"}</span></button>
       <button id="hint" class="link">不知道说什么？点这里看看</button>
       <div id="hintbox" class="hintbox" hidden></div>
-      <div id="feedback" class="feedback" aria-live="polite"></div>
       <div class="nav">
         <button id="prev" class="secondary">← 上一句</button>
         <button id="next" class="secondary">${index === drills.length - 1 ? "完成 →" : "下一句 →"}</button>
@@ -235,6 +236,8 @@ function drillScreen() {
   const bubble = document.getElementById("bubble");
   const textBox = document.getElementById("text");
   const stillHere = () => currentScreen() === myScreen;
+  // Phones are short: whatever appears after an answer must be on screen, down to the "next" button.
+  const showFeedback = () => reveal(document.getElementById("steps"), nextButton);
 
   const yourTurn = micWorks()
     ? "轮到你了：按红色话筒，用英语回答。听不懂就按「看文字」，或者说 Sorry?"
@@ -248,9 +251,10 @@ function drillScreen() {
     });
   }
 
+  // "": big and ready. waiting / listening: busy. again: small, below the feedback (strong: please try again).
   function micState(state, label) {
     answerButton.className = "mic " + state;
-    answerButton.disabled = state !== "";
+    answerButton.disabled = state === "waiting" || state === "listening";
     answerLabel.textContent = label;
   }
 
@@ -290,12 +294,14 @@ function drillScreen() {
     feedback.replaceChildren();
     revealLine();
     const best = suggest(item, phraseById[item.best]);
-    feedback.append(
-      line("开口说了，很好！跟这句比一比：", "big"),
-      english(best.en), line(best.zh), playButton("听这句", best.en, GENTLE_SPEED),
-      line("对方说的是：" + item.en + "（" + item.zh + "）"),
-    );
+    const card = document.createElement("div");
+    card.className = "answer-review";
+    card.append(line("开口说了，很好！跟这句比一比：", "you-said"), sentenceRow("可以这样说", best.en, best.zh),
+      line("对方说的是：" + item.en + "（" + item.zh + "）", "fix-q"));
+    feedback.append(card);
+    micState("again", micWorks() ? "再说一次" : "我又说了一次");
     finished("做得好！按「下一句」继续。");
+    showFeedback();
   }
 
   on("home", homeScreen);
@@ -318,6 +324,7 @@ function drillScreen() {
     }
     hintBox.hidden = false;
     document.getElementById("hint").hidden = true;
+    reveal(hintBox);
   });
   on("next", nextDrill);
   on("prev", previousDrill);
@@ -350,6 +357,7 @@ function drillScreen() {
       micState("", "按一下，回答");
       setStep(2, "话筒出了问题。看下面的说明，或者不用话筒继续练。");
       micTrouble(error, feedback, selfCheck);
+      showFeedback();
       return;
     }
     if (!stillHere()) return;
@@ -375,7 +383,6 @@ function drillScreen() {
       feedback.append(line("你说：" + heard, "big"));
       const second = await reviewAnswer(item.en, heard);
       if (!stillHere()) return;
-      micState("", "再说一次");
       feedback.replaceChildren();
       if (second) {
         const example = suggest(item, phraseById[item.best]);
@@ -385,21 +392,24 @@ function drillScreen() {
     reviews.set(index, { question: item.en, questionZh: item.zh, heard, ...judged });
 
     if (judged.verdict !== "ask") revealLine(); // now that the learner answered, show what the stranger said
-    feedback.append(answerReview(judged, heard));
+    const card = answerReview(judged, heard);
+    feedback.append(card);
+    micState(judged.answered ? "again" : "again strong", "再说一次");
     if (judged.verdict === "ask") {
-      feedback.append(line("对方会再说一遍。听完再回答，或者按「下一句」。"));
+      card.append(line("对方会再说一遍。听完再回答，或者按「下一句」。"));
       finished("问得好！对方再说一遍。");
       strangerSays(item.en, slow ? SLOW : speed);
     } else if (judged.answered) {
-      feedback.append(line("对方说的是：" + item.en + "（" + item.zh + "）"));
+      card.append(line("对方说的是：" + item.en + "（" + item.zh + "）", "fix-q"));
       finished(judged.verdict === "great" ? "说得很好！按「下一句」继续。" : "对方听得懂！照着更好的说法再说一次，或者按「下一句」。");
     } else {
-      feedback.append(line("对方说的是：" + item.en + "（" + item.zh + "）"));
+      card.append(line("对方说的是：" + item.en + "（" + item.zh + "）", "fix-q"));
       setStep(2, "再试一次：听一听建议的说法，按红色话筒再说。也可以按「下一句」跳过。");
     }
     if (strangerMissed) showUnclear(strangerMissed, judged.better || heard);
-    else if (wasUnclear && judged.answered) feedback.append(line("这次发音很清楚，外国人也能听懂！", "big"));
+    else if (wasUnclear && judged.answered) card.append(line("这次发音很清楚，外国人也能听懂！", "you-said"));
     wasUnclear = Boolean(strangerMissed);
+    showFeedback();
   });
 
   strangerTalks(speed); // runs inside the tap that opened this screen, so phones and tablets allow the sound
@@ -413,15 +423,24 @@ const VERDICTS = {
   off: ["没有回答到对方", "fix-label"],
 };
 
+// ▶ + an English sentence + its Chinese: something to listen to and copy.
+function sentenceRow(caption, en, zh) {
+  const row = document.createElement("div");
+  row.className = "better-row";
+  const listen = playButton("", en, GENTLE_SPEED);
+  listen.setAttribute("aria-label", "听这句");
+  row.append(line(caption, "caption"), listen, english(en, "better-en"), line(zh, "fix-zh"));
+  return row;
+}
+
 // Feedback on one answer: how it was, what was said, why, and a better sentence to listen to and copy.
 function answerReview(judged, heard) {
   const box = document.createElement("div");
   box.className = "answer-review";
   const [label, style] = VERDICTS[judged.verdict];
   box.append(line(label, "label " + style), line("你说：" + heard, "you-said"), line(judged.why));
-  if (judged.better) {
-    box.append(english(judged.better, "fix-better"), line(judged.zh, "fix-zh"), playButton("听这句", judged.better, GENTLE_SPEED));
-  }
+  const caption = ["better", "ask"].includes(judged.verdict) ? "更好的说法" : "可以这样说";
+  if (judged.better) box.append(sentenceRow(caption, judged.better, judged.zh));
   return box;
 }
 
@@ -831,5 +850,5 @@ function feedbackCards(feedback) {
 }
 
 talkApi(); // read ?talk=... from the address once, so it's remembered on this device
-findTalkServer(); // in the background: by the time a lesson ends, we know if the AI is here
+findTalkServer().then(wakeAi); // in the background: find the AI and have it ready before it's needed
 homeScreen();

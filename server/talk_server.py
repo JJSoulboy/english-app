@@ -22,6 +22,7 @@ import re
 import secrets
 import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -395,6 +396,60 @@ class AiStatus:
 AI_STATUS = AiStatus()
 
 
+def model_loaded():
+    """Is the model in its PC's memory? It's dropped after 30 idle minutes, and loading it takes 20-70 s.
+    A server without Ollama's /api/ps (say, a cloud model) is always ready."""
+    try:
+        with urllib.request.urlopen(re.sub(r"/v1/?$", "", Config.llm_url) + "/api/ps", timeout=2) as response:
+            running = json.loads(response.read().decode("utf-8")).get("models") or []
+    except urllib.error.HTTPError:
+        return True
+    except Exception:
+        return False
+    return any(Config.llm_model in (one.get("name"), one.get("model")) for one in running)
+
+
+def load_model():
+    """The smallest request there is: makes the PC load the model and read the review instructions once."""
+    call_llm([{"role": "system", "content": REVIEW_PROMPT}, {"role": "user", "content": "{}"}], 1)
+
+
+class Waker:
+    """Gets the model into memory before it's needed, so a learner never sits waiting for it."""
+
+    def __init__(self, loaded=model_loaded, load=load_model):
+        self.loaded, self.load = loaded, load
+        self.loading = False
+        self.lock = threading.Lock()
+
+    def ready(self):
+        """True if the model can answer right away. If not, starts loading it in the background."""
+        with self.lock:
+            if self.loading:
+                return False
+            if self.loaded():
+                return True
+            self.loading = True
+        threading.Thread(target=self._load, daemon=True).start()
+        return False
+
+    def _load(self):
+        try:
+            self.load()
+        except Exception as error:  # its PC went away meanwhile: the next request tries again
+            print("waking the model failed:", type(error).__name__, flush=True)
+        finally:
+            with self.lock:
+                self.loading = False
+
+
+WAKER = Waker()
+
+
+def ai_ready():
+    return AI_STATUS.available() and WAKER.ready()
+
+
 class TalkError(Exception):
     def __init__(self, status, message):
         super().__init__(message)
@@ -656,8 +711,10 @@ class Handler(BaseHTTPRequestHandler):
                 result = TALKS.feedback(data.get("id"))
             elif self.path == "/talk/define":
                 result = TALKS.define(data.get("word"), data.get("sentence"))
+            elif self.path == "/talk/wake":  # the app was opened or a lesson started
+                result = {"ready": ai_ready()}
             elif self.path == "/talk/review":
-                if not AI_STATUS.available():  # answer at once; the app falls back to its own rules
+                if not ai_ready():  # say so at once: the app then uses its own rules instead of waiting
                     raise TalkError(503, "model unavailable")
                 result = TALKS.review(data.get("question"), data.get("said"))
             else:
@@ -665,6 +722,8 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, result)
         except TalkError as error:
             self._send(error.status, {"error": str(error)})
+        except (BrokenPipeError, ConnectionResetError):
+            self.log_message("the app stopped waiting for this answer")
         except (ValueError, json.JSONDecodeError):
             self._send(400, {"error": "bad request"})
         except Exception as error:  # model down, timeout, ...

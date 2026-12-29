@@ -135,19 +135,19 @@ export function review(item, heard, result, matched, best) {
     return make("ask", "听不懂的时候这样问，又清楚又礼貌，对方会再说一遍。");
   }
   if (!found && result === "ask_again" && matched) {
-    return make("ask", "对方能明白你没听懂。完整的说法是这样：", { en: matched.en, zh: matched.zh });
+    return make("ask", "对方能明白你没听懂。说完整一点更清楚。", { en: matched.en, zh: matched.zh });
   }
 
   if (!found) {
     const mistake = MISTAKES.find(([pattern]) => pattern.test(list.join(" ")));
     const to = matched ? suggest(item, matched) : example;
     if (mistake && result === "good") return make("better", "对方听得懂。" + mistake[1], to);
-    if (result === "good") return make("unsure", "对方应该听得懂。最简单、最常用的说法是：", to);
-    return make("unsure", "我不确定这句有没有回答对方。可以这样说：", example);
+    if (result === "good") return make("unsure", "对方应该听得懂。还有更简单、更常用的说法。", to);
+    return make("unsure", "我不确定这句有没有回答对方。", example);
   }
 
   if ((has("yes") || has("tail:do")) && has("no") && !list.includes("not")) {
-    return make("off", "你同时说了「是」和「不」，对方不知道你的意思。选一个说：", example);
+    return make("off", "你同时说了「是」和「不」，对方不知道你的意思。选一个说。", example);
   }
   // Fits almost anywhere: buying time, or saying your English is limited
   if (only("wait", "please", "yes", "ask", "thanks")  && has("wait")) return make("great", "说得很好！这样对方会等你，你就有时间想一想。");
@@ -189,7 +189,7 @@ export function review(item, heard, result, matched, best) {
     if (has("notyet") && type === "are") return make("great", "很自然！对方会等一下再来。");
     if (has("want") && type === "offer") return make("great", "回答得很清楚！");
     if (!only("yes", "no", "please", "thanks", tail || "yes")) {
-      return make("off", "这句没有回答对方的问题。对方想知道「" + item.zh.replace(/[。？]$/, "") + "」，要说「是」还是「不」：", example);
+      return make("off", "这句没有回答对方的问题。对方想知道「" + item.zh.replace(/[。？]$/, "") + "」，要说「是」还是「不」。", example);
     }
     if (tail) {
       return tail === "tail:" + type
@@ -205,22 +205,22 @@ export function review(item, heard, result, matched, best) {
         : make("better", saidYes ? "回答对了！别人要给你东西的时候，加上 please 更礼貌。" : "回答对了！只说 No 有点硬，加上 thank you 更礼貌。", pair(full));
     }
     if (saidNo && has("thanks")) {
-      return make("better", "对方听得懂。No, thank you 是用来谢绝东西的；这里是问你「是不是 / 有没有」，这样说更准确：", pair(full));
+      return make("better", "对方听得懂。No, thank you 是用来谢绝东西的；这里是问你「是不是 / 有没有」，用下面这句更准确。", pair(full));
     }
     if (saidYes && has("please")) {
-      return make("better", "对方听得懂。Yes, please 是「请给我」的意思；这里是问你「是不是 / 有没有」，这样说更准确：", pair(full));
+      return make("better", "对方听得懂。Yes, please 是「请给我」的意思；这里是问你「是不是 / 有没有」，用下面这句更准确。", pair(full));
     }
     return make("great", "简短、清楚，外国人平时也这样说。想说完整一点，可以说 " + full[0]);
   }
 
   // Requests, statements, open questions
   if (type === "open") {
-    return make("off", "对方在等你说具体的事。还没想好，可以先请他等一下：", { en: "One moment, please.", zh: "请等一下。" });
+    return make("off", "对方在等你说具体的事。还没想好，可以先请他等一下。", { en: "One moment, please.", zh: "请等一下。" });
   }
   if (only("yes", "thanks", "please", "pay", "bye", "hi") && !(only("bye", "hi"))) {
     return make("great", type === "request" ? "答应得很清楚，对方知道你听懂了！" : "回应得很自然，对方知道你听懂了！");
   }
-  return make("off", "这句跟对方说的话接不上。对方说的是「" + item.zh.replace(/[。？]$/, "") + "」，可以这样说：", example);
+  return make("off", "这句跟对方说的话接不上。对方说的是「" + item.zh.replace(/[。？]$/, "") + "」。", example);
 }
 
 // The guess that led to the result: Chrome gives several, and the first isn't always the one that matched.

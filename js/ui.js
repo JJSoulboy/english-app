@@ -79,6 +79,16 @@ export function show(html) {
 
 export const currentScreen = () => screenCount;
 
+// Make sure everything from `first` down to `last` is on screen; scroll only if it isn't.
+export function reveal(first, last = first) {
+  const top = first.getBoundingClientRect().top, bottom = last.getBoundingClientRect().bottom, gap = 12;
+  if (top >= 0 && bottom <= innerHeight) return;
+  const fits = bottom - top + 2 * gap <= innerHeight;
+  const behavior = matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+  // Fits: scroll just enough to see all of it. Too tall: start at its top.
+  window.scrollBy({ top: fits && top >= 0 ? bottom - innerHeight + gap : top - gap, behavior });
+}
+
 export function on(id, handler) {
   document.getElementById(id).addEventListener("click", handler);
 }
