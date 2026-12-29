@@ -30,7 +30,7 @@ export function questionType(en) {
 
 // The natural full yes / no answer for each kind of question.
 const YES = {
-  offer: ["Yes, please.", "好的，谢谢。"], request: ["Okay.", "好的。"], did: ["Yes, I did.", "是的，找到了。"],
+  offer: ["Yes, please.", "要，谢谢。"], request: ["Okay.", "好的。"], did: ["Yes, I did.", "是的，找到了。"],
   have: ["Yes, I have.", "是的，吃过。"], do: ["Yes, I do.", "是的。"], are: ["Yes, I am.", "是的，好了。"],
   is: ["Yes, it is.", "是的。"], statement: ["Okay.", "好的。"],
 };
@@ -230,6 +230,43 @@ export function review(item, heard, result, matched, best) {
     return make("great", type === "request" ? "答应得很清楚，对方知道你听懂了！" : "回应得很自然，对方知道你听懂了！");
   }
   return make("off", "这句跟对方说的话接不上。对方说的是「" + item.zh.replace(/[。？]$/, "") + "」。", example);
+}
+
+// ---------- "say after me" ----------
+
+const SMALL = new Set(["a", "the", "that", "you", "can", "i", "do"]); // easily swallowed, and it's fine
+const SAME = { thanks: "thank", slow: "slowly", yeah: "yes", yep: "yes", 1: "one" };
+const same = (word) => SAME[word] || word;
+
+// Words of the sentence that weren't heard, as written in it ("don't", not "do not").
+export function missingWords(sentence, heard) {
+  const said = new Set(words(heard || "").map(same));
+  return sentence.match(/[A-Za-z]+(?:'[A-Za-z]+)?/g).filter((word) =>
+    words(word).some((part) => !SMALL.has(part) && !said.has(same(part))));
+}
+
+// How close was it to the phrase? guesses: what was heard, best first. plain: what a stranger with no
+// hint would have heard (undefined if unknown). Same shape as review(), plus heard, label and unclear.
+export function reviewRepeat(target, guesses, plain) {
+  const all = missingWords(target.en, "").length;
+  const [best] = guesses.map((heard) => ({ heard, missing: missingWords(target.en, heard) })).sort((a, b) => a.missing.length - b.missing.length);
+  const again = { caption: "跟着说", better: target.en, zh: target.zh, unclear: [] };
+  if (!best.missing.length) {
+    const unclear = plain === undefined ? [] : missingWords(target.en, plain);
+    return { heard: best.heard, verdict: "great", label: "说对了！", answered: true, better: "", zh: "", unclear,
+      why: unclear.length ? "这句话你会说了！" : plain === undefined ? "说得很清楚！" : "说得很清楚，外国人一听就懂。" };
+  }
+  if (best.missing.length < all) {
+    return { heard: best.heard, verdict: "better", label: "快对了！", answered: true, ...again, why: "还差「" + best.missing.join("、") + "」。" };
+  }
+  return { heard: best.heard, verdict: "off", label: "再试一次", answered: false, ...again, why: "听起来还不像这一句。不着急，慢慢来。" };
+}
+
+// Same, when any of a few phrases will do: the closest one counts.
+export function reviewClosest(targets, guesses, plain) {
+  const order = ["great", "better", "off"];
+  return targets.map((target) => reviewRepeat(target, guesses, plain))
+    .sort((a, b) => order.indexOf(a.verdict) - order.indexOf(b.verdict))[0];
 }
 
 // The guess that led to the result: Chrome gives several, and the first isn't always the one that matched.

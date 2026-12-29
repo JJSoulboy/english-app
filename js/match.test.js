@@ -1,12 +1,12 @@
 import { words, matchKit } from "./match.js";
 import { KIT } from "./kit.js";
-import { LESSON0 } from "./lesson0.js";
+import { LESSON0, LESSON0_STEPS } from "./lesson0.js";
 import { grade } from "./grade.js";
-import { pickRandom, pickByLevel, maxLevelFor } from "./pick.js";
+import { pickRandom, pickByLevel, RUNGS } from "./pick.js";
 import { LESSONS } from "./lessons.js";
-import { withLessonDone, withUnclearWords, streak, today } from "./progress.js";
+import { loadProgress, withLessonDone, withStepDone, withUnclearWords, streak, today } from "./progress.js";
 import { unclearWords } from "./clarity.js";
-import { review, suggest, fullAnswer } from "./review.js";
+import { review, reviewRepeat, reviewClosest, suggest, fullAnswer } from "./review.js";
 import { meaning } from "./dict.js";
 
 const results = [];
@@ -115,7 +115,14 @@ test("clarity: nothing missed when both agree", () => equal(unclearWords("No, th
 test("clarity: filler words don't count", () => equal(unclearWords("Uh, the card.", "card"), []));
 test("clarity: stranger heard nothing", () => equal(unclearWords("Sorry?", ""), ["sorry"]));
 
-test("levels: beginners start with level 1 only", () => equal([0, 1, 2, 4, 5, 20].map(maxLevelFor), [1, 1, 2, 2, 3, 3]));
+test("difficulty: starts with easy lines, slowly; no step up makes both harder at once", () => {
+  equal(RUNGS[0], { level: 1, speed: 0.75 });
+  for (let i = 1; i < RUNGS.length; i++) {
+    const levelUp = RUNGS[i].level - RUNGS[i - 1].level;
+    const faster = RUNGS[i].speed > RUNGS[i - 1].speed;
+    if (levelUp > 1 || (levelUp === 1 && faster)) throw new Error("too big a jump at " + i);
+  }
+});
 test("levels: picks only lines at or below the level", () => {
   const list = [{ level: 1 }, { level: 2 }, { level: 3 }, {}];
   equal(pickByLevel(list, 10, 2).every((item) => (item.level || 1) <= 2), true);
@@ -180,7 +187,7 @@ test("the Chinese of a suggestion fits its question", () => {
   const ask = (en) => [fullAnswer({ en }, true).zh, fullAnswer({ en }, false).zh];
   equal(ask("Do you have an appointment?"), ["是的，我有。", "没有。"]);
   equal(ask("Do you speak English?"), ["是的，我会。", "不会。"]);
-  equal(ask("Do you need a bag?"), ["好的，谢谢。", "不用了，谢谢。"]);
+  equal(ask("Do you need a bag?"), ["要，谢谢。", "不用了，谢谢。"]);
 });
 test("every suggestion has Chinese for the sentence and for each word in it", () => {
   const tries = ["yes", "no", "no thank you", "yes please", "thank you", "card", "cash", "okay", "good", "I good", "what", "again", "no have card",
@@ -218,6 +225,92 @@ for (const lesson of LESSONS) {
     });
   }
 }
+
+// ---- lesson 0 in small steps ----
+const kitPhrase = (id) => KIT.find((phrase) => phrase.id === id);
+const smallSteps = LESSON0_STEPS.filter((step) => !step.free);
+for (const step of smallSteps) {
+  test("small step teaches two phrases, one at a time, before using them: " + step.title, () => {
+    const learned = [];
+    for (const item of step.drills) {
+      if (item.learn) {
+        if (!kitPhrase(item.learn) || !item.when) throw new Error("bad item " + item.learn);
+        learned.push(item.learn);
+      } else {
+        if (!item.zh || !item.tell) throw new Error("no Chinese for " + item.en);
+        for (const id of item.say) if (!learned.includes(id)) throw new Error(id + " is used before it was taught");
+      }
+    }
+    equal(learned.length, 2);
+  });
+  test("small step: saying what's on the screen is always right: " + step.title, () => {
+    for (const item of step.drills) {
+      if (item.learn) {
+        const target = { ...kitPhrase(item.learn), ...item.as };
+        equal(reviewRepeat(target, [target.en], target.en).verdict, "great");
+        continue;
+      }
+      for (const id of item.say) {
+        const said = suggest(item, kitPhrase(id));
+        const { result } = grade(item, [said.en], KIT);
+        const got = review(item, said.en, result, kitPhrase(id), kitPhrase(item.best));
+        if (!["good", "ask_again"].includes(result) || !["great", "ask"].includes(got.verdict)) throw new Error(item.en + " / " + said.en + " -> " + result + ", " + got.verdict);
+        if (!/[\u4e00-\u9fff]/.test(said.zh)) throw new Error("no Chinese for " + said.en);
+      }
+    }
+  });
+}
+test("small steps teach the kit, and use every easy line, so the last step has nothing new", () => {
+  const items = smallSteps.flatMap((step) => step.drills);
+  const taught = items.filter((item) => item.learn).map((item) => item.learn);
+  equal(KIT.map((phrase) => phrase.id).filter((id) => !taught.includes(id)), ["thank_you"]);
+  const used = items.filter((item) => item.say);
+  equal(used.filter((item) => item.level !== 1).map((item) => item.en), []);
+  equal(LESSON0.filter((item) => item.level === 1 && !used.some((one) => one.en === item.en)).map((item) => item.en), []);
+});
+
+const REPEATS = [
+  // phrase, what was heard, verdict, what the explanation mentions
+  ["sorry", "Sorry?", "great", ""],
+  ["sorry", "story", "off", ""],
+  ["slowly", "slow please", "great", ""],
+  ["slowly", "slowly", "better", "please"],
+  ["dont_understand", "I do not understand", "great", ""],
+  ["dont_understand", "I understand", "better", "don't"],
+  ["one_moment", "1 moment please", "great", ""],
+  ["one_moment", "one moment", "better", "please"],
+  ["again", "you say that again", "great", ""],
+  ["again", "can you see again", "better", "say"],
+  ["little_english", "I speak little English", "great", ""],
+  ["no", "no thanks", "great", ""],
+  ["no", "no", "better", "thank"],
+];
+for (const [id, heard, verdict, mentions] of REPEATS) {
+  test("say after me: " + kitPhrase(id).en + " / " + heard, () => {
+    const got = reviewRepeat(kitPhrase(id), [heard]);
+    equal(got.verdict, verdict);
+    if (!got.why.includes(mentions)) throw new Error(got.why);
+    equal([got.better, got.answered], [verdict === "great" ? "" : kitPhrase(id).en, verdict !== "off"]);
+  });
+}
+test("say after me: the best of several guesses counts", () => equal(reviewRepeat(kitPhrase("sorry"), ["so free", "sorry"]).heard, "sorry"));
+test("say after me: right with the hint, but a stranger would miss a word", () =>
+  equal(reviewRepeat(kitPhrase("slowly"), ["Slowly, please."], "Slowly peas.").unclear, ["please"]));
+test("say after me: a stranger heard it too", () => equal(reviewRepeat(kitPhrase("slowly"), ["Slowly, please."], "slowly please").unclear, []));
+test("two phrases to choose from: judged against the closest one", () => {
+  const got = reviewClosest([kitPhrase("sorry"), kitPhrase("slowly")], ["please"]);
+  equal([got.verdict, got.better], ["better", "Slowly, please."]);
+  equal(reviewClosest([kitPhrase("sorry"), kitPhrase("slowly")], ["banana"]).better, "Sorry?");
+});
+test("progress: small steps are counted, and the day too", () => {
+  const next = withStepDone(withStepDone({ days: [], lessons: {}, steps: {} }, "want", "2026-12-29"), "want", "2026-12-29");
+  equal(next, { days: ["2026-12-29"], lessons: {}, steps: { want: 2 } });
+});
+test("progress saved before small steps existed still loads, at the easiest difficulty", () => {
+  const saved = JSON.stringify({ days: ["2026-12-28"], lessons: { 0: { times: 20, best: 5, of: 5 } } });
+  const got = loadProgress({ getItem: () => saved });
+  equal([got.steps, got.rung, got.lessons[0].times], [{}, 1, 20]);
+});
 
 const failed = results.filter((r) => !r.ok);
 document.getElementById("summary").textContent =

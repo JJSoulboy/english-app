@@ -9,10 +9,15 @@ export function pickRandom(list, n, random = Math.random) {
   return copy.slice(0, n);
 }
 
-// Harder lines unlock with practice: the first 2 sessions only level 1, then up to level 2, then all.
-export function maxLevelFor(timesPractised) {
-  return timesPractised < 2 ? 1 : timesPractised < 5 ? 2 : 3;
-}
+// How hard "自己试试" is: which lines, how fast. The learner goes up or down with a button.
+// It never gets harder by itself: practising a lot is not the same as finding it easy.
+export const RUNGS = [
+  { level: 1, speed: 0.75 },
+  { level: 1, speed: 1 },
+  { level: 2, speed: 0.75 },
+  { level: 2, speed: 1 },
+  { level: 3, speed: 1 },
+];
 
 // n random lines no harder than maxLevel (lines without a level count as level 1).
 export function pickByLevel(list, n, maxLevel, random = Math.random) {

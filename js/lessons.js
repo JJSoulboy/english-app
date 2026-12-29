@@ -2,27 +2,27 @@
 //   phrases: extra phrases the learner can say (the unfreeze kit always works too)
 //   teach:   phrases listed on the lesson's intro screen
 //   drills:  what the other person says; pick: how many random ones per session (0 = all, in order)
-//   levels: pick by difficulty, unlocking harder lines with practice
+//   steps:  small steps instead of one long lesson (see lesson0.js); levels: the last step picks by difficulty
 //   slowFirst: offer a slow round before real speed
 //   talk / talkRole: optional AI conversation at the end (scene name on the talk server, who the AI plays)
 import { KIT } from "./kit.js";
-import { LESSON0 } from "./lesson0.js";
+import { LESSON0, LESSON0_STEPS } from "./lesson0.js";
 import { LESSON1_PHRASES, LESSON1_TURNS } from "./lesson1.js";
 
 export const LESSONS = [
   {
     number: 0,
     title: "不要怕，开口说",
-    summary: "听不懂也能回答的几句话",
-    intro: "外国人跟你说话，听不懂也没关系。学会下面这几句，什么时候都能用。",
+    summary: "听不懂也能回答。一次两句，慢慢来",
+    intro: "一次只学两句：先听，再跟着说，然后用一用。每一步大约两分钟，累了随时可以停。",
     sample: "Sorry?",
     colour: "#ff5a3c",
     phrases: [],
     teach: KIT,
     drills: LESSON0,
-    pick: 5,          // short sessions for a beginner
-    levels: true,     // easy lines first; harder ones unlock with practice (pick.js)
-    slowFirst: true,
+    steps: LESSON0_STEPS,
+    pick: 5,          // the last step: 5 random lines
+    levels: true,
   },
   {
     number: 1,

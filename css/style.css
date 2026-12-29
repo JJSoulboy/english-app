@@ -72,7 +72,7 @@ button svg { width: 1.2em; height: 1.2em; flex: none; }
 }
 
 /* ---------- the stranger ---------- */
-.person { width: 150px; height: auto; display: block; }
+.person { width: var(--person, 150px); height: auto; display: block; }
 .person .mouth { transform-origin: 60px 70px; transform-box: view-box; }
 .talking .mouth { animation: talk 0.22s ease-in-out infinite alternate; }
 @keyframes talk { from { transform: scaleY(0.4); } to { transform: scaleY(1.6); } }
@@ -190,17 +190,17 @@ button svg { width: 1.2em; height: 1.2em; flex: none; }
 .dots i.done { background: var(--sun); }
 .dots i.now { background: #fff; transform: scale(1.3); }
 
-.stranger { display: flex; align-items: flex-end; gap: 1rem; margin: 1.25rem 0 1rem; min-height: 170px; }
+.stranger { display: flex; align-items: flex-end; gap: 1rem; margin: 1.25rem 0 1rem; }
 .bubble.said { font-size: 21px; }
 
 .tools { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .tools .tool { flex: 1 1 auto; }
-.meaning {
-  margin: 0.85rem 0 0;
+.when {
+  margin: 0.75rem 0 0;
   padding: 0.6rem 1rem;
   border-radius: 14px;
   background: rgba(0, 0, 0, 0.18);
-  font-size: 20px;
+  font-size: 18px;
   font-weight: 700;
 }
 
@@ -213,8 +213,8 @@ button svg { width: 1.2em; height: 1.2em; flex: none; }
   align-items: center;
   justify-content: center;
   gap: 0.25rem;
-  width: 168px;
-  height: 168px;
+  width: var(--mic, 168px);
+  height: var(--mic, 168px);
   margin: 0.5rem auto 0;
   border-radius: 50%;
   background: var(--coral);
@@ -223,7 +223,7 @@ button svg { width: 1.2em; height: 1.2em; flex: none; }
   font-weight: 800;
   box-shadow: 0 7px 0 var(--coral-dark);
 }
-.mic svg { width: 56px; height: 56px; }
+.mic svg { width: calc(var(--mic, 168px) / 3); height: calc(var(--mic, 168px) / 3); }
 .mic:active { transform: translateY(4px); box-shadow: 0 3px 0 var(--coral-dark); }
 .mic:disabled { cursor: default; }
 /* After an answer the feedback is the main thing: the mic becomes a normal-sized button below it. */
@@ -265,6 +265,8 @@ button svg { width: 1.2em; height: 1.2em; flex: none; }
   text-align: center;
 }
 .done .star { width: 150px; height: 150px; }
+.done.short { padding-top: 1.25rem; }
+.done.short .star { width: 92px; height: 92px; }
 .score { font-size: 64px; font-weight: 800; line-height: 1; margin: 0.5rem 0; }
 .score small { font-size: 28px; opacity: 0.8; }
 .done .primary { background: #fff; color: var(--coral-dark); box-shadow: 0 5px 0 rgba(0, 0, 0, 0.18); }
@@ -391,7 +393,7 @@ button svg { width: 1.2em; height: 1.2em; flex: none; }
 .steps li.step-now b { background: #fff; color: var(--coral); }
 .steps li.step-past { color: var(--ink); }
 .steps li.step-past b { background: var(--sun); color: #24172f; }
-.now { margin: 0.85rem 0 0.25rem; min-height: 2.8em; font-size: 20px; font-weight: 800; line-height: 1.4; }
+.now { margin: 0.85rem 0 0.25rem; min-height: 2.8em; font-size: 20px; font-weight: 800; line-height: 1.4; text-wrap: balance; }
 
 .textbox { margin-top: 0.85rem; padding: 0.75rem 1rem; border-radius: 16px; background: #fff; color: #24172f; }
 .textbox .en { margin: 0; font-size: 22px; font-weight: 800; }
@@ -418,6 +420,37 @@ button svg { width: 1.2em; height: 1.2em; flex: none; }
 .hint-row .en { margin: 0; font-size: 20px; font-weight: 800; }
 .hint-row .zh { margin: 0; color: var(--soft); }
 
+.hint-row:first-child { border-top: 0; }
+
+/* ---------- small steps: a path to follow; on each screen the phrase and the mic fit together ---------- */
+.path { list-style: none; padding: 0; margin: 0 0 1.25rem; display: grid; gap: 0.75rem; }
+.path-step {
+  display: grid; grid-template-columns: 48px 1fr; column-gap: 0.9rem; align-items: center;
+  width: 100%; padding: 0.85rem 1rem; border-radius: 20px; background: var(--card); text-align: left;
+}
+.path-step b { grid-row: span 3; display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; background: var(--line); font-size: 22px; }
+.path-step .name { font-size: 21px; font-weight: 800; line-height: 1.3; }
+.path-step .teaches { color: var(--soft); font-size: 16px; }
+.path-step .badge { position: static; justify-self: start; margin-top: 0.35rem; font-size: 15px; }
+.path-step.practised b { background: var(--sun); color: #24172f; }
+.path-step.next-up { background: var(--coral); color: #fff; box-shadow: 0 5px 0 var(--coral-dark); }
+.path-step.next-up b { background: #fff; color: var(--coral-dark); }
+.path-step.next-up .teaches { color: inherit; font-weight: 700; }
+.all-phrases { margin-top: 1.25rem; }
+
+@media (max-height: 820px) { .stage.compact, .answer.compact { --person: 98px; --mic: 132px; } }
+.compact .stranger { margin: 0.75rem 0; }
+.compact .mic { font-size: 17px; line-height: 1.25; }
+.compact #answer-label { max-width: 4.3em; } /* breaks after 按一下， */
+.compact .mic.again #answer-label { max-width: none; }
+.answer.compact { padding-top: 0.9rem; }
+.compact .now { margin-top: 0.6rem; }
+.bubble.phrase { font-size: 26px; line-height: 1.25; }
+.bubble.phrase small { display: block; margin-top: 0.2rem; font-size: 18px; font-weight: 700; color: #4b3d57; }
+.tip-card .hint-row { border-color: #f1e6e1; }
+.tip-card .hint-row .zh { color: #6d5f78; }
+.tip-card .hint-row .tool { margin: 0; }
+
 /* ---------- conversation review ---------- */
 .review { text-align: left; margin-bottom: 1rem; }
 .review .tip-card { margin: 0.75rem 0; }
@@ -434,7 +467,8 @@ button svg { width: 1.2em; height: 1.2em; flex: none; }
 .fix-why { font-size: 16px; color: #4b3d57; }
 .fix .tool { margin: 0.3rem 0; background: var(--coral); color: #fff; }
 
-.review summary { min-height: 48px; padding: 0.7rem 1rem; border-radius: 16px; background: rgba(0, 0, 0, 0.15); font-weight: 800; cursor: pointer; }
+summary { min-height: 48px; padding: 0.7rem 1rem; border-radius: 16px; background: var(--card); font-weight: 800; cursor: pointer; }
+.review summary { background: rgba(0, 0, 0, 0.15); }
 .answer-review { padding: 0.9rem 1rem; border-radius: 16px; background: #fff; color: #24172f; text-align: left; }
 .tip-card .answer-review { padding: 0; }
 .answer-review p { margin: 0.2rem 0; }
@@ -450,13 +484,13 @@ button svg { width: 1.2em; height: 1.2em; flex: none; }
 
 /* Short screens (small phones): keep the mic button on screen without scrolling. */
 @media (max-height: 620px) {
-  .stranger { min-height: 112px; margin: 0.7rem 0; }
-  .stage .person { width: 98px; }
+  .stage, .answer { --person: 98px; --mic: 132px; }
+  .stage.compact, .answer.compact { --person: 76px; --mic: 116px; }
+  .stranger { margin: 0.7rem 0; }
   .stage { padding-block: 0.75rem 0.85rem; }
   .answer { padding-top: 0.85rem; }
   .now { margin-top: 0.55rem; font-size: 18px; }
-  .mic { width: 132px; height: 132px; font-size: 17px; }
-  .mic svg { width: 42px; height: 42px; }
+  .mic { font-size: 17px; }
   .mic.again { width: 100%; height: 54px; }
 }
 

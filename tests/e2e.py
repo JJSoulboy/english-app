@@ -3,8 +3,11 @@
 Needs: the app served at APP (default http://127.0.0.1:8080) and, for the AI part, the talk
 server at TALK (default http://127.0.0.1:8090). Run: .venv/bin/python tests/e2e.py [screenshot dir]
 """
+import json
 import os
+import re
 import sys
+import urllib.request
 
 from playwright.sync_api import sync_playwright
 
@@ -35,7 +38,8 @@ class FakeRecognition {
 }
 window.SpeechRecognition = FakeRecognition;
 window.webkitSpeechRecognition = FakeRecognition;
-speechSynthesis.speak = (u) => setTimeout(() => u.onend && u.onend(), 30);
+window.__voice = []; // every line spoken: [text, speed]
+speechSynthesis.speak = (u) => { window.__voice.push([u.text, u.rate]); setTimeout(() => u.onend && u.onend(), 30); };
 speechSynthesis.cancel = () => {};
 """
 NO_MIC = """
@@ -51,7 +55,6 @@ NO_VOICE = "delete window.MediaRecorder;" + NO_MIC
 failures = []
 
 # Is the AI (model PC) up right now? It's off in its Gaming mode; then real-AI checks are skipped.
-import json, urllib.request
 with urllib.request.urlopen((TALK or APP) + "/talk/status", timeout=10) as r:
     AI_UP = json.load(r)["ai"]
 print("AI computer:", "up" if AI_UP else "resting (real-AI checks skipped)")
@@ -171,22 +174,75 @@ with sync_playwright() as p:
 
     check(not errors, "no page errors: " + "; ".join(errors))
 
-    # 2b. Lesson 0 for a beginner: 5 lines, slow round offered, only easy (level 1) lines at first
-    page = browser.new_page(viewport={"width": 390, "height": 844})
-    page.add_init_script(FAKE_SPEECH)
-    page.goto(APP + "/")
-    page.click(".lesson[data-i='0']")
-    check(page.is_visible("#go-gentle") and "一共 5 句" in page.text_content(".how"), "lesson 0: 5 lines, slow start offered")
-    page.screenshot(path=f"{OUT}/2d-lesson0-intro.png", full_page=True)
-    page.click("#go-gentle")
-    import re as _re
-    easy = _re.findall(r'en: "([^"]+)"[^}]*level: 1', open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "js", "lesson0.js")).read())
-    seen = []
-    for _ in range(5):
-        page.click("#help")
-        seen.append(page.text_content("#text .en"))
-        page.click("#next")
-    check(len(seen) == 5 and all(line in easy for line in seen), "lesson 0 first session: only easy lines: " + " | ".join(seen))
+    # 2b. Lesson 0 in small steps, on three screen sizes. On every screen the phrase to say and the mic
+    #     must be visible without scrolling, and saying what's on the screen must always be right.
+    in_view = """(selector) => { const e = document.querySelector(selector); if (!e) return false;
+        const box = e.getBoundingClientRect(); return box.top >= 0 && box.bottom <= innerHeight; }"""
+    easy = re.findall(r'en: "([^"]+)"[^}]*level: 1', open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "js", "lesson0.js")).read())
+    for name, w, h in [("iPhone", 390, 664), ("small iPhone", 375, 553), ("iPad", 820, 1106)]:
+        page = browser.new_page(viewport={"width": w, "height": h}, reduced_motion="reduce")
+        page.add_init_script(FAKE_SPEECH)
+        step_errors = []
+        page.on("pageerror", lambda e: step_errors.append(str(e)))
+        page.goto(APP + "/")
+        # Someone who practised a lot before the small steps existed: still starts at the beginning, and easy.
+        page.evaluate("localStorage.setItem('progress', JSON.stringify({ days: [], lessons: { 0: { times: 20, best: 5, of: 5 } } }))")
+        page.reload()
+        check(page.is_visible(".lesson[data-i='0'] .badge"), f"{name}: home points to lesson 0 first")
+        page.click(".lesson[data-i='0']")
+        check(page.locator(".path-step").count() == 5 and "从这里开始" in page.text_content(".path-step[data-i='0']"), f"{name}: lesson 0 is a path of 5 steps")
+        page.click(".path-step[data-i='0']")
+        hidden, wrong = [], []
+        for step in range(4):
+            for n in range(5):
+                page.wait_for_selector("#steps li.step-now[data-step='2']")
+                learn = page.query_selector(".bubble.phrase") is not None
+                where = f"step {step + 1} screen {n + 1}"
+                hidden += [f"{where} {part}" for part in ([".bubble.phrase", "#now", "#answer"] if learn else ["#now", "#options", "#answer"]) if not page.evaluate(in_view, part)]
+                sayings = page.locator(".bubble.phrase > [lang=en]" if learn else "#options .en").all_text_contents()
+                if step == 0 and n == 1:  # said something else: the feedback stays with the phrase on the screen
+                    say(page, "banana")
+                    page.wait_for_selector(".answer-review")
+                    check("Sorry?" in page.text_content(".better-row") and not page.query_selector("#feedback.good"), f"{name}: guided screen, wrong answer: " + page.text_content(".answer-review"))
+                say(page, sayings[-1])
+                page.wait_for_selector("#feedback.good", timeout=9000)
+                label = page.text_content(".answer-review .label")
+                if label not in ("说对了！", "会问，很好", "说得很自然"):
+                    wrong.append(f"{where}: {sayings[-1]} -> {label}")
+                hidden += [f"{where} feedback {part}" for part in (".label", ".you-said", "#next") if not page.evaluate(in_view, part)]
+                if step == 1 and w == 390:
+                    page.screenshot(path=f"{OUT}/2d-step2-{n + 1}.png")
+                page.click("#next")
+            check(f"第 {step + 1} 步完成" in page.text_content(".done h1") and page.locator("#learned .hint-row").count() == 2, f"{name}: step {step + 1} finished: " + page.text_content("#learned"))
+            page.click("#next-step")
+        check(not hidden, f"{name}: phrase, mic and feedback always on screen" + (", hidden: " + "; ".join(hidden) if hidden else ""))
+        check(not wrong, f"{name}: saying what's on the screen is always right" + ("; ".join(wrong)))
+
+        # The last step: no phrases on screen, only lines met before, slow. Harder only by choice.
+        def free_round():
+            lines = []
+            for n in range(5):
+                page.wait_for_selector("#steps li.step-now[data-step='2']")
+                voice = page.evaluate("window.__voice.at(-1)")
+                lines.append(voice)
+                if n < 4:
+                    say(page, "one moment please")
+                    page.wait_for_selector("#feedback.good", timeout=9000)
+                page.click("#next")
+            return lines
+        first = free_round()
+        check(all(text in easy and speed == 0.75 for text, speed in first), f"{name}: last step: only easy lines, slow: " + str(first))
+        check(page.is_visible("#harder") and not page.query_selector("#easier"), f"{name}: went well: harder is offered")
+        page.screenshot(path=f"{OUT}/2e-last-step-{w}.png", full_page=True)
+        page.click("#harder")
+        second = free_round()
+        check(all(text in easy and speed == 1 for text, speed in second), f"{name}: one harder: same lines, real speed")
+        page.click("#easier")
+        page.wait_for_selector("#steps li.step-now[data-step='2']")
+        check(page.evaluate("window.__voice.at(-1)")[1] == 0.75, f"{name}: easier is one tap away")
+        page.click("#home")
+        check("5 / 5" in page.text_content(".lesson[data-i='0'] .status") and page.is_visible(".lesson[data-i='1'] .badge"), f"{name}: lesson 0 finished, lesson 1 is next")
+        check(not step_errors, f"{name}: no page errors " + "; ".join(step_errors))
 
     # 2c. A sentence the rules don't know: the AI judges it; if the AI is away, a careful fallback
     for body, status, want in [('{"verdict": "great", "better": "", "zh": "", "why": "告诉对方你带了袋子。"}', 200, "说得很自然"),
@@ -206,8 +262,6 @@ with sync_playwright() as p:
         check(want in card and "I have my own bag" in card, f"unknown sentence, AI {'up' if status == 200 else 'away'}: " + card)
 
     # 2d. Feedback must be ON SCREEN right after answering. On phones it once landed below the screen, unseen.
-    in_view = """(selector) => { const e = document.querySelector(selector); if (!e) return false;
-        const box = e.getBoundingClientRect(); return box.top >= 0 && box.bottom <= innerHeight; }"""
     for name, w, h, must_see in [("iPhone", 390, 664, [".label", ".you-said", ".better-en", "#answer", "#next"]),
                                  ("small iPhone", 375, 553, [".label", ".you-said", ".better-en"]),
                                  ("iPad", 820, 1106, [".label", ".you-said", ".better-en", "#answer", "#next"])]:
@@ -239,6 +293,26 @@ with sync_playwright() as p:
     page.click("#go")
     page.click("#answer")
     check(page.is_visible("#feedback.good"), "no-mic drill: self-check shows an answer")
+    for _ in range(9):
+        page.click("#next")
+    # ...and lesson 0: say it out loud, compare, go on; harder is offered there too
+    page.click("#home")
+    page.click(".lesson[data-i='0']")
+    page.click(".path-step[data-i='0']")
+    for n in range(5):
+        page.click("#answer")
+        check(page.is_visible("#feedback.good") and "跟这句比一比" in page.text_content("#feedback"), f"no-mic small step, screen {n + 1}: " + page.text_content("#feedback"))
+        page.click("#next")
+    page.click("#home")
+    page.click(".lesson[data-i='0']")
+    page.click(".path-step[data-i='4']")
+    for _ in range(5):
+        page.click("#answer")
+        page.click("#next")
+    check(page.is_visible("#harder"), "no-mic last step: harder is offered")
+    page.click("#home")
+    page.click(".lesson[data-i='1']")
+    page.click("#go")
     for _ in range(9):
         page.click("#next")
     if AI_UP:
