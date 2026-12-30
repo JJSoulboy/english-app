@@ -1,8 +1,8 @@
 // Progress, saved only on this device (localStorage). Nothing is sent anywhere.
-// Shape: { days: ["2026-12-19", ...], lessons: { "1": { times: 3, best: 8, of: 9 } },
-//          steps: { "unheard": 1 },    <- small steps finished, and how often
-//          rung: 1,                    <- difficulty of "自己试试", only changed by the learner
-//          unclear: { "thank": 2 } }   <- words a stranger may not catch yet, for practice later
+// Shape: { days: ["2026-12-19", ...],     <- days practised, for the streak
+//          steps: { "help/unheard": 2 },  <- steps finished (lesson/step), and how often
+//          unclear: { "thank": 2 },       <- words a stranger may not catch yet, for practice later
+//          lessons: { "1": { times: 3 } } } <- from before there were steps; still counts in the total
 
 const KEY = "progress";
 
@@ -19,46 +19,35 @@ export function loadProgress(storage = localStorage) {
       days: Array.isArray(data.days) ? data.days : [],
       lessons: data.lessons || {},
       steps: data.steps || {},
-      rung: data.rung || 1,
       unclear: data.unclear || {},
     };
   } catch {
-    return { days: [], lessons: {}, steps: {}, rung: 1, unclear: {} };
+    return { days: [], lessons: {}, steps: {}, unclear: {} };
   }
 }
 
-const withDay = (days, day) => (days.includes(day) ? days : [...days, day].slice(-60));
-
-// Pure: the new progress after finishing a small step.
-export function withStepDone(progress, id, day) {
-  return { ...progress, days: withDay(progress.days, day), steps: { ...progress.steps, [id]: (progress.steps[id] || 0) + 1 } };
+// Pure: the new progress after finishing a step.
+export function withStepDone(progress, key, day) {
+  const days = progress.days.includes(day) ? progress.days : [...progress.days, day].slice(-60);
+  return { ...progress, days, steps: { ...progress.steps, [key]: (progress.steps[key] || 0) + 1 } };
 }
 
-export function saveStepDone(id, storage = localStorage) {
-  storage.setItem(KEY, JSON.stringify(withStepDone(loadProgress(storage), id, today())));
+export function saveStepDone(key, storage = localStorage) {
+  storage.setItem(KEY, JSON.stringify(withStepDone(loadProgress(storage), key, today())));
 }
 
-export function saveRung(rung, storage = localStorage) {
-  storage.setItem(KEY, JSON.stringify({ ...loadProgress(storage), rung }));
+export const stepKey = (lesson, step) => lesson.id + "/" + step.id;
+
+// How many times anything was practised.
+export function practised(progress) {
+  const sum = (counts) => counts.reduce((total, n) => total + n, 0);
+  return sum(Object.values(progress.steps)) + sum(Object.values(progress.lessons).map((one) => one.times || 0));
 }
 
-// Pure: returns the new progress after finishing a lesson.
-export function withLessonDone(progress, lessonNumber, answered, total, day) {
-  const old = progress.lessons[lessonNumber] || { times: 0, best: 0, of: total };
-  return {
-    ...progress,
-    days: withDay(progress.days, day),
-    lessons: {
-      ...progress.lessons,
-      [lessonNumber]: { times: old.times + 1, best: Math.max(old.best, answered), of: total },
-    },
-  };
-}
-
-export function saveLessonDone(lessonNumber, answered, total, storage = localStorage) {
-  const next = withLessonDone(loadProgress(storage), lessonNumber, answered, total, today());
-  storage.setItem(KEY, JSON.stringify(next));
-  return next;
+// What to do next: the first step not done yet; when all are done, the one practised least.
+export function nextStep(progress, lessons) {
+  const all = lessons.flatMap((lesson) => lesson.steps.map((one, step) => ({ lesson, step, times: progress.steps[stepKey(lesson, one)] || 0 })));
+  return all.find(({ times }) => !times) || all.reduce((least, one) => (one.times < least.times ? one : least));
 }
 
 // How many days in a row up to today (or up to yesterday, if not practised yet today).

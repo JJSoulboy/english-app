@@ -41,7 +41,7 @@ button:focus-visible { outline: 3px solid var(--sun); outline-offset: 3px; }
 button svg { width: 1.2em; height: 1.2em; flex: none; }
 
 /* ---------- shared buttons ---------- */
-.primary, .secondary, .next {
+.primary, .secondary {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -53,8 +53,8 @@ button svg { width: 1.2em; height: 1.2em; flex: none; }
   font-size: 22px;
   font-weight: 800;
 }
-.primary, .next { background: var(--coral); color: #fff; box-shadow: 0 5px 0 var(--coral-dark); }
-.primary:active, .next:active { transform: translateY(3px); box-shadow: 0 2px 0 var(--coral-dark); }
+.primary { background: var(--coral); color: #fff; box-shadow: 0 5px 0 var(--coral-dark); }
+.primary:active { transform: translateY(3px); box-shadow: 0 2px 0 var(--coral-dark); }
 .secondary { background: var(--card); }
 
 .tool {
@@ -79,7 +79,6 @@ button svg { width: 1.2em; height: 1.2em; flex: none; }
 
 .bubble {
   position: relative;
-  align-self: flex-start;
   min-height: 56px;
   min-width: 84px;
   padding: 0.7rem 1rem;
@@ -110,21 +109,20 @@ button svg { width: 1.2em; height: 1.2em; flex: none; }
 .thinking .wave i:nth-child(3) { animation-delay: 0.3s; }
 @keyframes think { 0%, 100% { transform: translateY(0); opacity: 0.35; } 50% { transform: translateY(-7px); opacity: 1; } }
 
-/* ---------- start screen ---------- */
+/* What someone says, in both languages. */
+.line-en { margin: 0; font-size: 21px; font-weight: 800; line-height: 1.3; }
+.line-zh { margin: 0.15rem 0 0; font-size: 18px; font-weight: 700; line-height: 1.4; color: #4b3d57; }
+
+/* ---------- a page's coloured top ---------- */
 .hero {
   background: var(--coral);
   color: #fff;
-  padding: 2rem var(--gutter) 0;
+  padding: 1rem var(--gutter) 0;
 }
+.bar { display: flex; align-items: center; gap: 0.6rem; margin-bottom: 0.9rem; }
 .kicker { font-weight: 800; color: var(--sun); margin: 0; font-size: 20px; }
 .hero p { font-size: 19px; }
-.hero-art { display: flex; align-items: flex-end; gap: 1rem; margin-top: 1rem; }
-.hero-art .person { width: 140px; margin-bottom: -4px; }
-.hero-art .bubble { align-self: center; }
-
 .kit-band { padding: 1.75rem var(--gutter) 2.5rem; }
-.hero .tool.small { margin-bottom: 1rem; }
-
 .lessons { list-style: none; padding: 0; margin: 1rem 0; display: grid; gap: 0.85rem; }
 .lesson {
   display: grid;
@@ -142,71 +140,52 @@ button svg { width: 1.2em; height: 1.2em; flex: none; }
 .lesson .name { font-size: 26px; font-weight: 800; line-height: 1.2; }
 .lesson .zh { font-size: 16px; opacity: 0.9; }
 .sub { color: var(--soft); }
-.kit { list-style: none; padding: 0; margin: 1rem 0; display: grid; gap: 0.6rem; }
-.say {
-  display: grid;
-  grid-template-columns: 44px 1fr;
-  align-items: center;
-  column-gap: 0.85rem;
-  width: 100%;
-  padding: 0.75rem 1rem;
-  border-radius: 18px;
-  background: var(--card);
-  text-align: left;
-}
-.say .icon {
-  grid-row: span 2;
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
-  background: var(--coral);
-  color: #fff;
-}
-.say .en { font-size: 21px; font-weight: 800; line-height: 1.25; }
-.say .zh { color: var(--soft); font-size: 16px; }
 .warn { color: #fff; background: #c2352b; padding: 0.75rem 1rem; border-radius: 14px; }
 .note { background: var(--card); padding: 0.75rem 1rem; border-radius: 14px; }
 
 /* ---------- drill screen ---------- */
-.stage {
-  background: var(--scene, #2f9e8f);
-  color: #fff;
-  padding: 1rem var(--gutter) 1.25rem;
-}
-.top { display: flex; align-items: center; gap: 0.6rem; }
-.top .dots { margin-left: auto; }
+.stage { background: var(--scene); color: #fff; padding: 0.9rem var(--gutter) 1rem; }
+.top { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
 .tool.small { min-height: 44px; padding: 0 0.85rem; font-size: 16px; }
-.scene {
-  margin: 0;
-  padding: 0.2rem 0.85rem;
-  border-radius: 999px;
-  background: rgba(0, 0, 0, 0.18);
-  font-weight: 800;
-}
-.dots { display: flex; gap: 5px; flex-wrap: wrap; justify-content: flex-end; }
-.dots i { width: 10px; height: 10px; border-radius: 50%; background: rgba(255, 255, 255, 0.35); }
-.dots i.done { background: var(--sun); }
-.dots i.now { background: #fff; transform: scale(1.3); }
+.scene { margin: 0; padding: 0.2rem 0.8rem; border-radius: 999px; background: rgba(0, 0, 0, 0.2); font-size: 17px; font-weight: 800; }
+.count { margin: 0 0 0 auto; font-weight: 800; font-size: 17px; }
 
-.stranger { display: flex; align-items: flex-end; gap: 1rem; margin: 1.25rem 0 1rem; }
-.bubble.said { font-size: 21px; }
+/* someone talks (or waits for the learner to start) */
+.stranger { display: flex; align-items: flex-end; gap: 1rem; margin: 1rem 0; }
+.side { flex: 1; align-self: center; display: grid; justify-items: start; gap: 0.6rem; }
+.scene-note { margin: 0; padding: 0.7rem 1rem; border: 2px dashed rgba(255, 255, 255, 0.65); border-radius: 18px; font-size: 19px; font-weight: 700; line-height: 1.45; }
+
+/* the phrase to learn, as a card */
+.flash { margin: 0.9rem 0 0.85rem; padding: 0.9rem 1.1rem 1rem; border-radius: 24px; background: #fff; color: #24172f; box-shadow: 0 6px 0 rgba(0, 0, 0, 0.12); }
+.flash p { margin: 0; }
+.when { font-size: 17px; font-weight: 700; color: #6d5f78; }
+.flash-main { display: flex; align-items: center; gap: 0.9rem; margin-top: 0.35rem; }
+.phrase { font-size: 30px; font-weight: 800; line-height: 1.25; color: #c7371a; }
+.phrase-zh { font-size: 21px; font-weight: 700; }
+.parts { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.7rem; }
+.part { display: grid; justify-items: center; min-height: 48px; padding: 0.35rem 0.85rem; border-radius: 14px; background: #fff0e8; color: #24172f; line-height: 1.3; }
+.part b { font-size: 18px; }
+.part span { font-size: 15px; color: #5c4d68; }
+.part:active { background: var(--sun); }
+
+/* arrows: the way to go */
+.arrow { width: 40px; height: 40px; flex: none; fill: none; stroke: currentColor; stroke-width: 6; stroke-linecap: round; stroke-linejoin: round; }
+.sign, .goal { display: inline-flex; align-items: center; gap: 0.5rem; border: 3px solid #fff; border-radius: 14px; background: #1c6b45; color: #fff; }
+.sign { padding: 0.5rem; }
+.goal { margin: 0; padding: 0.25rem 0.9rem 0.25rem 0.5rem; font-size: 19px; font-weight: 800; }
+.goal .arrow { width: 32px; height: 32px; }
+.tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.7rem; margin-top: 0.75rem; }
+.tile { display: grid; align-content: center; justify-items: center; gap: 0.35rem; min-height: 128px; padding: 0.7rem 0.3rem; border-radius: 20px; background: var(--card); font-size: 18px; font-weight: 800; }
+.tile > span { display: flex; }
+.tile .arrow { width: 46px; height: 46px; color: var(--coral); }
+.tile > span .arrow:not(:only-child) { width: 36px; height: 36px; }
+.tile.wrong { opacity: 0.4; }
+.tile.right { background: #1f7a4d; color: #fff; }
+.tile.right .arrow { color: #fff; }
 
 .tools { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .tools .tool { flex: 1 1 auto; }
-.when {
-  margin: 0.75rem 0 0;
-  padding: 0.6rem 1rem;
-  border-radius: 14px;
-  background: rgba(0, 0, 0, 0.18);
-  font-size: 18px;
-  font-weight: 700;
-}
-
-.answer { padding: 1.25rem var(--gutter) 2.5rem; text-align: center; }
-.hint { color: var(--soft); }
-
+.answer { padding: 0.9rem var(--gutter) 2rem; text-align: center; }
 .mic {
   display: inline-flex;
   flex-direction: column;
@@ -233,7 +212,7 @@ button svg { width: 1.2em; height: 1.2em; flex: none; }
 }
 .mic.again svg { width: 26px; height: 26px; }
 .mic.again.strong { background: var(--coral); color: #fff; box-shadow: 0 5px 0 var(--coral-dark); }
-.mic.again ~ .link, .mic.again ~ .hintbox { display: none; } /* the feedback already suggests what to say */
+.mic.again ~ .link { display: none; } /* the feedback already suggests what to say */
 .mic.again ~ .nav { margin-top: 0.75rem; }
 .mic.waiting { background: #b9aebf; box-shadow: 0 7px 0 #9a8ea1; }
 .mic.listening { animation: pulse 1s ease-out infinite; }
@@ -349,12 +328,12 @@ button svg { width: 1.2em; height: 1.2em; flex: none; }
   opacity: 0;
   animation: 8s ease-in-out infinite;
 }
+.pop b, .pop small { display: block; line-height: 1.35; }
+.pop small { font-size: 14px; color: #5c4d68; }
 .pop.ask { animation-name: ask; }
 .pop.reply { animation-name: reply; }
-.pop.cheer { top: 42px; background: var(--sun); font-size: 15px; animation-name: cheer; }
 @keyframes ask { 0% { opacity: 0; transform: scale(0.6); } 6%, 42% { opacity: 1; transform: none; } 48%, 100% { opacity: 0; transform: scale(0.9); } }
 @keyframes reply { 0%, 48% { opacity: 0; transform: scale(0.6); } 54%, 88% { opacity: 1; transform: none; } 94%, 100% { opacity: 0; } }
-@keyframes cheer { 0%, 62% { opacity: 0; transform: translateY(6px); } 68%, 88% { opacity: 1; transform: none; } 94%, 100% { opacity: 0; } }
 
 .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; margin-bottom: 1.75rem; }
 .stats div { background: var(--card); border-radius: 18px; padding: 0.9rem 1rem; }
@@ -373,15 +352,7 @@ button svg { width: 1.2em; height: 1.2em; flex: none; }
 }
 #miccheck { margin-top: 1.75rem; font-size: 18px; }
 
-/* ---------- clear instructions ---------- */
-.how { background: var(--card); border-radius: 20px; padding: 1rem 1.25rem; margin-bottom: 1.75rem; }
-.how ol { margin: 0.5rem 0 0; padding-left: 1.3rem; }
-.how li { margin: 0.4rem 0; font-size: 18px; }
-.how b { color: var(--coral); margin-right: 0.4rem; }
-
-.count { margin: 0 0 0 auto; font-weight: 800; font-size: 16px; }
-.top { flex-wrap: wrap; }
-
+/* ---------- what is happening, what to do now ---------- */
 .steps { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.4rem; }
 .steps li {
   display: flex; align-items: center; justify-content: center; gap: 0.35rem;
@@ -393,12 +364,10 @@ button svg { width: 1.2em; height: 1.2em; flex: none; }
 .steps li.step-now b { background: #fff; color: var(--coral); }
 .steps li.step-past { color: var(--ink); }
 .steps li.step-past b { background: var(--sun); color: #24172f; }
-.now { margin: 0.85rem 0 0.25rem; min-height: 2.8em; font-size: 20px; font-weight: 800; line-height: 1.4; text-wrap: balance; }
+.now { margin: 0.6rem 0 0.25rem; min-height: 2.8em; font-size: 20px; font-weight: 800; line-height: 1.4; text-wrap: balance; }
+.stage:not(.listen) + .answer .steps:has(li:last-child.step-now) + .now { min-height: 0; } /* answered: leave the room to the feedback */
 
 .textbox { margin-top: 0.85rem; padding: 0.75rem 1rem; border-radius: 16px; background: #fff; color: #24172f; }
-.textbox .en { margin: 0; font-size: 22px; font-weight: 800; }
-.textbox .zh { margin: 0.2rem 0 0; font-size: 19px; color: #4b3d57; }
-
 .next-step { display: inline-block; padding: 0.6rem 1rem; border-radius: 14px; background: rgba(0, 0, 0, 0.15); font-size: 20px; font-weight: 800; }
 .row { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.5rem; }
 
@@ -422,7 +391,12 @@ button svg { width: 1.2em; height: 1.2em; flex: none; }
 
 .hint-row:first-child { border-top: 0; }
 
-/* ---------- small steps: a path to follow; on each screen the phrase and the mic fit together ---------- */
+.hint-row:first-child { border-top: 0; }
+.tip-card .hint-row { border-color: #f1e6e1; }
+.tip-card .hint-row .zh { color: #6d5f78; }
+.tip-card .hint-row .tool { margin: 0; }
+
+/* ---------- a lesson's path of small steps ---------- */
 .path { list-style: none; padding: 0; margin: 0 0 1.25rem; display: grid; gap: 0.75rem; }
 .path-step {
   display: grid; grid-template-columns: 48px 1fr; column-gap: 0.9rem; align-items: center;
@@ -436,20 +410,6 @@ button svg { width: 1.2em; height: 1.2em; flex: none; }
 .path-step.next-up { background: var(--coral); color: #fff; box-shadow: 0 5px 0 var(--coral-dark); }
 .path-step.next-up b { background: #fff; color: var(--coral-dark); }
 .path-step.next-up .teaches { color: inherit; font-weight: 700; }
-.all-phrases { margin-top: 1.25rem; }
-
-@media (max-height: 820px) { .stage.compact, .answer.compact { --person: 98px; --mic: 132px; } }
-.compact .stranger { margin: 0.75rem 0; }
-.compact .mic { font-size: 17px; line-height: 1.25; }
-.compact #answer-label { max-width: 4.3em; } /* breaks after 按一下， */
-.compact .mic.again #answer-label { max-width: none; }
-.answer.compact { padding-top: 0.9rem; }
-.compact .now { margin-top: 0.6rem; }
-.bubble.phrase { font-size: 26px; line-height: 1.25; }
-.bubble.phrase small { display: block; margin-top: 0.2rem; font-size: 18px; font-weight: 700; color: #4b3d57; }
-.tip-card .hint-row { border-color: #f1e6e1; }
-.tip-card .hint-row .zh { color: #6d5f78; }
-.tip-card .hint-row .tool { margin: 0; }
 
 /* ---------- conversation review ---------- */
 .review { text-align: left; margin-bottom: 1rem; }
@@ -482,16 +442,48 @@ summary { min-height: 48px; padding: 0.7rem 1rem; border-radius: 16px; backgroun
 .better-row .better-en { margin: 0; font-size: 23px; font-weight: 800; line-height: 1.25; color: #c7371a; }
 .better-row .fix-zh { margin: 0; font-weight: 600; color: #4b3d57; }
 
-/* Short screens (small phones): keep the mic button on screen without scrolling. */
+.answer-review .reply { margin-top: 0.5rem; padding-top: 0.5rem; border-top: 1px solid #f1e6e1; font-weight: 700; }
+
+/* ---------- 急用句子 and help ---------- */
+.start { flex-direction: column; gap: 0.1rem; min-height: 84px; margin: 0.25rem 0 0.75rem; line-height: 1.3; }
+.hero .start { background: #fff; color: var(--coral-dark); box-shadow: 0 5px 0 rgba(0, 0, 0, 0.18); }
+.start span { font-size: 16px; color: #6d5f78; }
+.urgent { display: grid; width: 100%; margin-bottom: 1.75rem; padding: 1rem 1.2rem; border-radius: 22px; background: #4a5fb0; color: #fff; text-align: left; box-shadow: 0 5px 0 rgba(0, 0, 0, 0.18); }
+.urgent b { font-size: 22px; line-height: 1.3; }
+.urgent span { font-size: 16px; }
+.book { list-style: none; padding: 0; margin: 0 0 1.5rem; display: grid; gap: 0.6rem; }
+.book button {
+  display: grid; grid-template-columns: 44px 1fr; align-items: center; column-gap: 0.85rem; width: 100%;
+  padding: 0.75rem 1rem; border-radius: 18px; background: var(--card); text-align: left;
+}
+.book svg { grid-row: span 2; width: 44px; height: 44px; padding: 11px; border-radius: 50%; background: var(--coral); color: #fff; }
+.book .zh { font-size: 21px; font-weight: 800; line-height: 1.3; }
+.book .en { color: var(--soft); font-size: 16px; }
+/* shown to another person: black on white, as big as fits */
+.show-card { display: flex; flex-direction: column; justify-content: center; min-height: 100vh; min-height: 100dvh; padding: 2rem var(--gutter); background: #fff; color: #111; text-align: center; }
+.big-en { margin: 0 0 0.75rem; font-size: clamp(40px, 12.5vw, 84px); font-weight: 800; line-height: 1.15; text-wrap: balance; }
+.big-zh { margin: 0 0 1.5rem; font-size: 24px; font-weight: 700; color: #6d5f78; }
+.show-card .secondary { background: #f3ebe6; color: #24172f; }
+.tips { margin: 0.5rem 0 1rem; padding-left: 1.2rem; }
+.tips li { margin: 0.55rem 0; font-size: 18px; }
+
+/* ---------- phones: the phrase, the mic and what to do fit on one screen ---------- */
+@media (max-height: 820px) {
+  .stage, .answer { --person: 98px; --mic: 128px; }
+  .mic { font-size: 17px; line-height: 1.25; }
+  .mic:not(.again) #answer-label { max-width: 4.3em; } /* breaks after 按一下， */
+  .stranger { margin: 0.75rem 0; }
+}
 @media (max-height: 620px) {
-  .stage, .answer { --person: 98px; --mic: 132px; }
-  .stage.compact, .answer.compact { --person: 76px; --mic: 116px; }
-  .stranger { margin: 0.7rem 0; }
-  .stage { padding-block: 0.75rem 0.85rem; }
-  .answer { padding-top: 0.85rem; }
-  .now { margin-top: 0.55rem; font-size: 18px; }
-  .mic { font-size: 17px; }
-  .mic.again { width: 100%; height: 54px; }
+  .stage, .answer { --person: 72px; --mic: 108px; }
+  .stage { padding-block: 0.6rem 0.7rem; }
+  .answer { padding-top: 0.65rem; }
+  .now { margin-top: 0.45rem; font-size: 18px; }
+  .phrase { font-size: 26px; }
+  .phrase-zh, .line-en { font-size: 19px; }
+  .line-zh { font-size: 17px; }
+  .tile { min-height: 104px; }
+  .mic.again { height: 54px; }
 }
 
 /* ---------- tap a word ---------- */
@@ -512,22 +504,15 @@ summary { min-height: 48px; padding: 0.7rem 1rem; border-radius: 16px; backgroun
   width: min(100%, 34rem); padding: 1.25rem max(16px, 5vw) calc(1.5rem + env(safe-area-inset-bottom, 0px));
   border-radius: 24px 24px 0 0; background: var(--bg); color: var(--ink);
   box-shadow: 0 -6px 24px rgba(0, 0, 0, 0.15);
+  max-height: 88vh; overflow-y: auto;
 }
+.sheet h2 { margin: 0; }
 .sheet-word { margin: 0; font-size: 34px; font-weight: 800; }
-.sheet-zh { margin: 0.2rem 0 0.75rem; font-size: 24px; font-weight: 700; color: var(--coral-dark); }
-.sheet .tool { background: var(--card); }
-.sheet .sheet-play { background: var(--coral); color: #fff; }
-
-.say-row {
-  display: grid; grid-template-columns: 44px 1fr; align-items: center; column-gap: 0.85rem;
-  padding: 0.75rem 1rem; border-radius: 18px; background: var(--card);
-}
-.say-play {
-  grid-row: span 2; display: grid; place-items: center; width: 44px; height: 44px; padding: 0;
-  border-radius: 50%; background: var(--coral); color: #fff;
-}
-.say-row .en { font-size: 21px; font-weight: 800; line-height: 1.3; }
-.say-row .zh { color: var(--soft); font-size: 16px; }
+.sheet-zh { margin: 0.2rem 0 0.75rem; font-size: 24px; font-weight: 700; color: light-dark(var(--coral-dark), #ff9a85); }
+.sheet-sentence { margin: 0; padding-top: 0.6rem; border-top: 1px solid var(--line); font-size: 18px; font-weight: 700; }
+.sheet-sentence-zh { margin: 0.1rem 0 0.75rem; font-size: 18px; color: var(--soft); }
+.sheet .tool { background: var(--coral); color: #fff; }
+.sheet .sheet-close { background: var(--card); color: var(--ink); }
 
 /* ---------- mic test ---------- */
 .checks { list-style: none; padding: 0; margin: 0 0 1rem; display: grid; gap: 0.6rem; }

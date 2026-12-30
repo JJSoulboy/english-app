@@ -1,33 +1,37 @@
 // Shared screen helpers: drawing characters, swapping screens, the step guide, small widgets.
 import { speak } from "./speech.js";
 import { meaning } from "./dict.js";
+import { sentenceMeaning } from "./sentences.js";
 import { defineWord } from "./talk.js";
 
 export const app = document.getElementById("app");
 
-// Each place gets its own background colour, so drills feel like different scenes.
-export const SCENE_COLOURS = {
-  "超市收银": "#1f9d8b",
-  "超市": "#1f9d8b",
-  "商店": "#2f7fd6",
-  "餐厅": "#e9802f",
-  "街上": "#56708a",
-  "药店": "#d6456a",
-  "电话": "#2f7fd6",
-  "快递": "#b07a1f",
-  "门口": "#b07a1f",
-  "医生诊所": "#3a8fb7",
-  "咖啡店": "#a0603a",
-  "公交": "#e0a21a",
-  "邻居": "#4f9a4a",
-  "银行": "#4a5fb0",
+// Each place gets its own background colour, so the scenes feel different.
+const PLACE_COLOURS = {
+  "超市收银": "#1f9d8b", "超市": "#1f9d8b", "商店": "#2f7fd6", "鞋店": "#2f7fd6", "商场": "#6a5fc1", "面包店": "#b0702a",
+  "餐厅": "#d9702a", "咖啡店": "#a0603a", "街上": "#56708a", "公交车": "#8a6d1f", "邻居": "#4f8a4a", "门口": "#8a6d1f",
+  "药店": "#c9436a", "诊所": "#3a87ad", "电话": "#2f7fd6", "银行": "#4a5fb0", "前台": "#4a5fb0", "办事处": "#4a5fb0",
 };
+export const placeColour = (place) => PLACE_COLOURS[place] || "#1f9d8b";
 
 export const ICON = {
   play: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z" fill="currentColor"/></svg>`,
   mic: `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2.5" width="6" height="12" rx="3" fill="currentColor"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>`,
   star: `<svg class="star" viewBox="0 0 100 100" aria-hidden="true"><path d="M50 6l13 27 30 4-22 21 5 30-26-14-26 14 5-30L7 37l30-4z" fill="#ffc93c"/><path d="M50 6v76l-26 14 5-30L7 37l30-4z" fill="#000" opacity=".08"/></svg>`,
 };
+
+// Arrows for finding the way. "straight-left" is two arrows: straight on, then left.
+const ARROWS = {
+  straight: `<path d="M24 41V9M11 21 24 8l13 13"/>`,
+  left: `<path d="M41 24H9M21 11 8 24l13 13"/>`,
+  right: `<path d="M7 24h32M27 11l13 13-13 13"/>`,
+  there: `<path d="M24 43s13-12 13-23a13 13 0 1 0-26 0c0 11 13 23 13 23z"/><circle cx="24" cy="20" r="4"/>`,
+};
+export const SIGN_NAMES = {
+  straight: "直走", left: "左边", right: "右边", there: "在那边",
+  "straight-left": "直走再左转", "straight-right": "直走再右转", "left-right": "左转再右转",
+};
+export const arrows = (sign) => sign.split("-").map((one) => `<svg class="arrow" viewBox="0 0 48 48" aria-hidden="true">${ARROWS[one]}</svg>`).join("");
 
 // The cartoon stranger: shirt in the scene's colour, a mouth that moves while talking.
 export function person(shirt) {
@@ -70,7 +74,7 @@ let screenCount = 0; // bumps on every screen change, so late replies for an old
 
 export function show(html) {
   screenCount++;
-  if (sheet) sheet.hidden = true;
+  closeSheet();
   app.innerHTML = html;
   wordifyAll(app);
   window.scrollTo(0, 0);
@@ -134,45 +138,59 @@ export function wordifyAll(root) {
   root.querySelectorAll("[data-words]").forEach((el) => el.replaceChildren(wordify(el.textContent)));
 }
 
+// A panel that slides up from the bottom: a word's meaning, or help for this page. Tap outside to close.
 let sheet = null;
-let lookupTurn = 0;
 
-function wordSheet() {
-  if (sheet) return sheet;
-  sheet = document.createElement("div");
-  sheet.className = "sheet";
-  sheet.hidden = true;
-  sheet.innerHTML = `
-    <div class="sheet-card" role="dialog" aria-label="单词">
-      <p class="sheet-word" lang="en"></p>
-      <p class="sheet-zh"></p>
-      <div class="row">
-        <button class="tool sheet-play">${ICON.play}再听一遍</button>
-        <button class="tool sheet-close">关闭</button>
-      </div>
-    </div>`;
-  document.body.append(sheet);
-  sheet.addEventListener("click", (event) => {
-    if (event.target === sheet || event.target.closest(".sheet-close")) sheet.hidden = true;
-  });
-  sheet.querySelector(".sheet-play").addEventListener("click", () => speak(sheet.dataset.word, 0.8));
-  return sheet;
+export function closeSheet() {
+  if (sheet) sheet.hidden = true;
 }
 
-export async function showWord(word, sentence) {
-  const box = wordSheet();
-  const turn = ++lookupTurn;
-  box.dataset.word = word;
-  box.querySelector(".sheet-word").textContent = word;
-  const zh = box.querySelector(".sheet-zh");
-  box.hidden = false;
-  speak(word, 0.8);
-  const known = meaning(word);
-  if (known) {
-    zh.textContent = known;
-    return;
+export function openSheet(label, ...content) {
+  if (!sheet) {
+    sheet = document.createElement("div");
+    sheet.className = "sheet";
+    sheet.innerHTML = `<div class="sheet-card" role="dialog"></div>`;
+    sheet.addEventListener("click", (event) => {
+      if (event.target === sheet || event.target.closest(".sheet-close")) closeSheet();
+    });
+    document.body.append(sheet);
   }
-  zh.textContent = "查询中……";
+  const card = sheet.firstElementChild;
+  card.setAttribute("aria-label", label);
+  card.replaceChildren(...content);
+  card.scrollTop = 0;
+  sheet.hidden = false;
+}
+
+export function closeButton() {
+  const button = document.createElement("button");
+  button.className = "tool sheet-close";
+  button.textContent = "关闭";
+  return button;
+}
+
+let lookupTurn = 0;
+
+export async function showWord(word, sentence) {
+  const turn = ++lookupTurn;
+  const title = document.createElement("p");
+  title.className = "sheet-word";
+  title.lang = "en";
+  title.textContent = word;
+  const zh = document.createElement("p");
+  zh.className = "sheet-zh";
+  const row = document.createElement("div");
+  row.className = "row";
+  row.append(playButton("再听一遍", word, 0.8), closeButton());
+  const whole = sentenceMeaning(sentence);
+  const context = [];
+  if (whole && whole.en.split(" ").length > 1) {
+    context.push(line("整句：" + whole.en, "sheet-sentence"), line(whole.zh, "sheet-sentence-zh"));
+  }
+  openSheet("单词", title, zh, ...context, row);
+  speak(word, 0.8);
+  zh.textContent = meaning(word) || "查询中……";
+  if (meaning(word)) return;
   const found = await defineWord(word, sentence);
   if (turn === lookupTurn) zh.textContent = found || "（暂时没有这个词的解释）";
 }
@@ -184,7 +202,7 @@ document.addEventListener("click", (event) => {
   if (!word) return;
   event.stopPropagation();
   event.preventDefault();
-  showWord(word.textContent, word.parentElement?.textContent || "");
+  showWord(word.textContent, word.closest(".nowrap")?.parentElement?.textContent || word.textContent);
 }, true);
 
 export function english(text, className = "en") {
@@ -218,10 +236,18 @@ export function strangerSays(text, rate) {
   });
 }
 
-// "看文字": the line in English and Chinese, for when listening alone isn't enough. Words are tappable.
-export function showText(box, en, zh) {
-  box.replaceChildren(english(en, "en"), line(zh || "", "zh"));
+// A line someone says, as text: English with tappable words, and its Chinese under it.
+export function showLine(box, { en, zh }) {
+  box.replaceChildren(english(en, "line-en"), line(zh || "", "line-zh"));
   box.hidden = false;
+}
+
+// ▶ + one phrase + its Chinese: something to listen to, then say.
+export function phraseRow({ en, zh, own }) {
+  const row = document.createElement("div");
+  row.className = "hint-row";
+  row.append(playButton("", en, 0.75), english(en), line(zh + (own ? "（换成你的名字）" : ""), "zh"));
+  return row;
 }
 
 // The step guide: numbered steps with the current one highlighted, and one sentence

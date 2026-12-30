@@ -1,0 +1,75 @@
+// Lesson 1: asking the way, understanding left / right / straight, and pointing the way for others.
+export const LESSON_WAY = {
+  id: "way",
+  number: 1,
+  title: "问路和指路",
+  summary: "找地方、听懂往哪边走、给别人指路",
+  intro: "学会问「在哪里」，听懂往左还是往右，也能给别人指路。",
+  colour: "#2f7fd6",
+  steps: [
+    {
+      id: "where",
+      title: "问在哪里",
+      items: [
+        { learn: "where_bathroom" },
+        { place: "餐厅", scene: "你在餐厅吃饭，想去洗手间。", tell: "问服务员：", say: ["where_bathroom"], then: ["It's over there.", "在那边。"] },
+        { learn: "where_exit" },
+        { place: "商场", scene: "商场很大，你找不到出口。", tell: "问保安：", say: ["where_exit"], then: ["Go straight.", "直走。"] },
+        { place: "商场", en: "What are you looking for?", zh: "您在找什么？", tell: "你想找哪里？选一句说：", say: ["where_bathroom", "where_exit"], then: ["It's right here.", "就在这里。"] },
+      ],
+    },
+    {
+      id: "hear",
+      title: "听懂往哪边走",
+      items: [
+        { learn: "straight" },
+        { learn: "left" },
+        { learn: "right" },
+        { place: "街上", en: "Turn left.", zh: "往左转。", sign: "left", pick: ["left", "straight", "right"] },
+        { place: "街上", en: "Go straight.", zh: "直走。", sign: "straight", pick: ["left", "straight", "right"] },
+        { place: "商场", en: "It's on your right.", zh: "在您的右边。", sign: "right", pick: ["left", "straight", "right"] },
+      ],
+    },
+    {
+      id: "point",
+      title: "给别人指路",
+      items: [
+        { learn: "over_there" },
+        { place: "街上", en: "Excuse me, where is the bus stop?", zh: "请问，公交车站在哪里？", sign: "there", goal: "公交车站", tell: "你看得见车站。用手指着说：", say: ["over_there"], then: ["Oh, thank you!", "哦，谢谢！"] },
+        { place: "商场", en: "Where is the elevator?", zh: "电梯在哪里？", sign: "left", goal: "电梯", tell: "看箭头，告诉对方怎么走：", say: ["left"], also: ["over_there"], then: ["Great, thanks!", "太好了，谢谢！"] },
+        { learn: "dont_know" },
+        { place: "街上", en: "How do I get to the post office?", zh: "去邮局怎么走？", tell: "你也不知道。告诉对方：", say: ["dont_know"], then: ["That's okay, thanks!", "没关系，谢谢！"] },
+      ],
+    },
+    {
+      id: "unsure",
+      title: "没听懂怎么走",
+      items: [
+        { learn: "show" },
+        { place: "商场", en: "Go past the elevator. It's next to the shoe store.", zh: "走过电梯，就在鞋店旁边。", tell: "太长了，没听懂？请对方指给你看：", say: ["show"] },
+        { learn: "far" },
+        { place: "街上", scene: "你知道往哪边走了，想知道远不远。", tell: "问一问：", say: ["far"], then: ["No, it's five minutes.", "不远，五分钟就到。"] },
+        { place: "街上", en: "Turn left at the second light.", zh: "在第二个红绿灯往左转。", tell: "没听懂？选一句说：", say: ["show", "slowly"] },
+      ],
+    },
+    {
+      id: "try",
+      title: "自己试试",
+      free: true,
+      pick: 6,
+      pool: [
+        { place: "商店", scene: "你想去洗手间。", tell: "问店员：", say: ["where_bathroom"], then: ["Go straight, then turn right.", "直走，然后往右转。"] },
+        { place: "商场", scene: "你想出去，找不到出口。", tell: "问旁边的人：", say: ["where_exit"], then: ["It's over there.", "在那边。"] },
+        { place: "街上", scene: "你想知道那个地方远不远。", tell: "问一问：", say: ["far"], then: ["Yes, take the bus.", "挺远的，坐公交车吧。"] },
+        { place: "商场", en: "Excuse me, where is the elevator?", zh: "请问，电梯在哪里？", sign: "right", goal: "电梯", tell: "看箭头，告诉对方怎么走：", say: ["right"], also: ["over_there"], then: ["Great, thanks!", "太好了，谢谢！"] },
+        { place: "街上", en: "How do I get to the bus stop?", zh: "去公交车站怎么走？", sign: "left", goal: "公交车站", tell: "看箭头，告诉对方怎么走：", say: ["left"], also: ["over_there"], then: ["Thank you!", "谢谢！"] },
+        { place: "超市", en: "Where is the milk?", zh: "牛奶在哪里？", sign: "straight", goal: "牛奶", tell: "看箭头，告诉对方怎么走：", say: ["straight"], also: ["over_there"], then: ["Thanks!", "谢谢！"] },
+        { place: "街上", en: "Which way is the parking lot?", zh: "停车场往哪边走？", sign: "there", goal: "停车场", tell: "你看得见停车场。用手指着说：", say: ["over_there"], then: ["Oh, I see it. Thanks!", "哦，看到了，谢谢！"] },
+        { place: "街上", en: "Where is the library?", zh: "图书馆在哪里？", tell: "你不知道。告诉对方：", say: ["dont_know"], then: ["No problem!", "没关系！"] },
+        { place: "街上", en: "Turn right at the light.", zh: "在红绿灯往右转。", sign: "right", pick: ["left", "straight", "right"] },
+        { place: "商场", en: "It's on the left.", zh: "在左边。", sign: "left", pick: ["left", "straight", "right"] },
+        { place: "商场", en: "Go straight, then turn left.", zh: "直走，然后往左转。", sign: "straight-left", pick: ["straight-left", "straight-right", "left-right"] },
+      ],
+    },
+  ],
+};

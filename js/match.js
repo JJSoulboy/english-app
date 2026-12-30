@@ -16,7 +16,7 @@ export function phraseMatches(phrase, wordList) {
 }
 
 // guesses: what the speech recognizer thinks the learner said (several guesses).
-// Returns the ids of every kit phrase found in any guess, in kit order.
+// Returns the ids of every phrase found in any guess, in list order.
 export function matchKit(guesses, kit) {
   const found = new Set();
   for (const guess of guesses) {

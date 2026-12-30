@@ -2,20 +2,27 @@
 // exact results (with error codes) so a screenshot is enough to know what's wrong.
 import { deviceKind, inAppBrowser, listenErrorMessage } from "./speech.js";
 import { voiceMode, hearAnswer } from "./hear.js";
-import { show, on, line, ICON } from "./ui.js";
+import { show, on, ICON } from "./ui.js";
+
+function text(content, className) {
+  const p = document.createElement("p");
+  p.className = className;
+  p.textContent = content;
+  return p;
+}
 
 function row(ok, title, detail) {
   const item = document.createElement("li");
   item.className = ok === null ? "" : ok ? "ok" : "bad";
-  item.append(line((ok === null ? "… " : ok ? "✓ " : "✗ ") + title, "big"));
-  if (detail) item.append(line(detail));
+  item.append(text((ok === null ? "… " : ok ? "✓ " : "✗ ") + title, "big"));
+  if (detail) item.append(text(detail, ""));
   return item;
 }
 
 export function micCheckScreen(goBack) {
   show(`
     <section class="hero" style="background:#56708a">
-      <button id="back" class="tool small">返回</button>
+      <div class="bar"><button id="back" class="tool small">返回</button></div>
       <h1>话筒测试</h1>
       <p>按下面的两个按钮，一个一个试。如果有 ✗，把这个页面截图，发给帮你设置的人。</p>
     </section>
